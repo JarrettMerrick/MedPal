@@ -1,0 +1,36 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  * {
+    margin: 0;
+    padding: 0;
+    box-sizing: border-box;
+  }
+
+  body {
+    font-family: 'PingFang SC', 'Microsoft YaHei', -apple-system, sans-serif;
+    /* [新增 2026-10-17] 浏览器默认 16px 会让「不在 .ant-app 内」的文字（尤其是
+       挂载到 body 的弹窗/抽屉 portal）比页面正文大一号，出现"弹窗字更大"的割裂。
+       这里跟随全局字号阶梯，与 antd 的 fontSize token 同值（13px）。 */
+    font-size: var(--font-base, 13px);
+    /* [改造 2026-09-19] 底色与文字改引用拟物变量：
+       新拟物模式下与表面同色（#e7eef1），经典模式下自动退回原暖灰 #f6f8fa，
+       深色模式下由 [data-color-mode="dark"] 覆盖 —— 页面无需感知当前模式 */
+    background-color: var(--neu-page-bg, #f6f8fa);
+    color: var(--text-1, #1f2d3d);
+    transition: background-color var(--ease-neu, 0.22s ease), color var(--ease-neu, 0.22s ease);
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+  }
+
+  /* [改进] 数字使用等宽字形，表格/统计数字对齐更专业 */
+  .tabular-nums {
+    font-variant-numeric: tabular-nums;
+  }
+
+  input:focus {
+    outline: none;
+  }
+}

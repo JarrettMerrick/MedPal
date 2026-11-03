@@ -1,0 +1,19 @@
+# 统一换行符策略（FMT-05：源码统一 LF）
+# 目的：Windows 检出时不被 core.autocrlf 转成 CRLF，否则任何一次提交都会
+#       把整文件当成「全行修改」，diff 噪音会掩盖真实改动。
+* text=auto eol=lf
+
+# 二进制资源不参与换行符转换与文本 diff
+*.png  binary
+*.jpg  binary
+*.jpeg binary
+*.gif  binary
+*.webp binary
+*.ico  binary
+*.pdf  binary
+*.zip  binary
+*.gz   binary
+*.xlsx binary
+*.docx binary
+*.pptx binary
+*.db   binary

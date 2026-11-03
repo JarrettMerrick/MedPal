@@ -1,0 +1,86 @@
+# ============================================================================
+# MedPal 持续集成门禁（TC-05：lint → 类型检查 → 单测 → 构建）
+# ----------------------------------------------------------------------------
+# 现状说明（2026-11-03 清零后实测）：
+#   - 类型检查 tsc -b   ：通过
+#   - ESLint            ：通过（0 errors / 67 warnings）
+#   - 生产构建 npm build：通过（有 chunk > 500kB 的体积告警，非错误）
+#   - 后端 compileall   ：通过
+#   - 后端单测          ：tests/ 下是脚本式自测（`python tests/xxx.py`），
+#                         无 pytest 用例，暂无稳定可跑的用例集
+#
+# 门禁策略（TC-05）：
+#   lint / 类型检查 / 构建 / 后端导入 四项全绿才允许合并。
+#   剩余 67 条 warning 属存量（主要是 react-hooks/exhaustive-deps），
+#   按 TC-03 登记清理计划，暂不阻塞；新增 error 一律阻塞。
+# ============================================================================
+name: CI
+
+on:
+  push:
+    branches: [main, master]
+  pull_request:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  frontend:
+    name: 前端 · 类型检查 / 构建
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      # 用 ci 而非 install：严格按 lock 文件还原，构建可复现（DEP-01）
+      - name: 安装依赖
+        run: npm ci
+
+      - name: 类型检查
+        run: npx tsc -b
+
+      # [2026-11-03] 存量错误已清零，ESLint 提为阻塞门禁（TC-05）。
+      # 新增的 lint 错误必须修复，禁止用 eslint-disable 或放宽规则绕过（AI-03/TC-02）。
+      - name: ESLint
+        run: npx eslint .
+
+      - name: 生产构建
+        run: npm run build
+
+  backend:
+    name: 后端 · 语法 / 可导入
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+          cache: pip
+          cache-dependency-path: requirements.txt
+
+      - name: 安装依赖
+        run: pip install -r ../requirements.txt
+
+      - name: 语法检查
+        run: python -m compileall -q app
+
+      # 真实导入一次应用：能捕获「语法没错但导入即炸」的问题
+      # （缺依赖、循环导入、模块级代码访问了不存在的属性）
+      - name: 应用可导入
+        env:
+          SECRET_KEY: ci-only-not-a-real-secret
+          DATA_ROOT: ${{ runner.temp }}/medpal-ci-data
+        run: python -c "import app.main"
