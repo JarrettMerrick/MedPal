@@ -722,6 +722,19 @@
   padding: 0 4px;
 }
 
+/* 分栏加载态：切换上级时只有受影响的栏出现，避免四栏一起闪烁 */
+.campus-cascade__loading {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  height: 100%;
+  min-height: 160px;
+  color: var(--text-3);
+  font-size: 12.5px;
+}
+
 /* 空状态：未选择父级 / 暂无数据（撑满列表区，避免留下空白） */
 .campus-cascade__empty {
   display: flex;

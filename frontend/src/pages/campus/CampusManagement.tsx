@@ -23,7 +23,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 // [修复 2026-09-17] 移除静态 message：改用 App.useApp() 实例（静态方法无法消费动态主题）
 import {
   App, Button, Card, Col, Form, Input, Modal, Popconfirm, Row,
-  Select, Switch, Tooltip, Typography,
+  Select, Spin, Switch, Tooltip, Typography,
 } from 'antd';
 import {
   ApartmentOutlined, AppstoreOutlined, BorderOutlined, DeleteOutlined,
@@ -70,13 +70,15 @@ interface CascadeColumnProps {
   emptyWhenNoParent: string;
   emptyWhenNoData: string;
   hasItems: boolean;
+  /** 本栏正在加载：分栏 loading，只让受影响的栏出现加载态 */
+  loading?: boolean;
   children: React.ReactNode;
 }
 
 const CascadeColumn: React.FC<CascadeColumnProps> = ({
   icon, title, shown, total, parentName, parentHint, addLabel, onAdd, addDisabled,
   keyword, onKeywordChange, searchPlaceholder, emptyWhenNoParent, emptyWhenNoData,
-  hasItems, children,
+  hasItems, loading = false, children,
 }) => (
   <Card className="campus-cascade__card" size="small">
     {/* 栏头：图标 + 名称 + 计数 + 新增（高度固定，四栏对齐） */}
@@ -127,7 +129,13 @@ const CascadeColumn: React.FC<CascadeColumnProps> = ({
 
     {/* 列表区（等高 + 滚动） */}
     <div className="campus-cascade__list">
-      {hasItems ? (
+      {loading ? (
+        // [新增 2026-11-03] 加载态优先：此时尚未拿到数据，不能先显示"暂无数据"
+        <div className="campus-cascade__loading">
+          <Spin size="small" />
+          <span>加载中…</span>
+        </div>
+      ) : hasItems ? (
         children
       ) : (
         <div className="campus-cascade__empty">
@@ -222,11 +230,10 @@ const CampusManagement: React.FC = () => {
 
   // [重构] 分栏 loading：切换上级时只有受影响的栏显示加载态，避免四栏一起闪烁
   const [loadingCampus, setLoadingCampus] = useState(false);
-  // [调整 2026-11-03] 楼栋/楼层/区域三栏只保留 setter：其加载态目前没有 UI 消费方。
-  // 注意：若原设计是要显示分栏 loading，则这里是「设置了但没渲染」的功能缺口，需产品确认。
-  const [, setLoadingBuilding] = useState(false);
-  const [, setLoadingFloor] = useState(false);
-  const [, setLoadingArea] = useState(false);
+  // [调整 2026-11-03] 分栏 loading 恢复渲染：切换上级时只让受影响的栏显示加载态
+  const [loadingBuilding, setLoadingBuilding] = useState(false);
+  const [loadingFloor, setLoadingFloor] = useState(false);
+  const [loadingArea, setLoadingArea] = useState(false);
 
   // [重构] 分栏搜索：数据已全量载入，前端过滤即时响应（无需请求后端）
   const [kwCampus, setKwCampus] = useState('');
@@ -620,6 +627,7 @@ const CampusManagement: React.FC = () => {
           <CascadeColumn
             icon={<HomeOutlined />}
             title="院区"
+            loading={loadingCampus}
             shown={filteredCampuses.length}
             total={campuses.length}
             parentHint="全部院区"
@@ -654,6 +662,7 @@ const CampusManagement: React.FC = () => {
           <CascadeColumn
             icon={<ApartmentOutlined />}
             title="楼栋"
+            loading={loadingBuilding}
             shown={filteredBuildings.length}
             total={buildings.length}
             parentName={selectedCampus?.name}
@@ -689,6 +698,7 @@ const CampusManagement: React.FC = () => {
           <CascadeColumn
             icon={<AppstoreOutlined />}
             title="楼层"
+            loading={loadingFloor}
             shown={filteredFloors.length}
             total={floors.length}
             parentName={selectedBuilding?.name}
@@ -727,6 +737,7 @@ const CampusManagement: React.FC = () => {
           <CascadeColumn
             icon={<BorderOutlined />}
             title="区域"
+            loading={loadingArea}
             shown={filteredAreas.length}
             total={areas.length}
             parentName={selectedFloor ? floorLabel(selectedFloor) : undefined}
