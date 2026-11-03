@@ -20,7 +20,7 @@
 APP_VERSION = "1.4.3"
 
 # 构建时间戳 MMDDHHMM（月日时分），每次交付前刷新
-_BUILD_TIME = "11031123"
+_BUILD_TIME = "11031135"
 
 # 完整版本戳：大版本号:MMDDHHMM
 BUILD_STAMP = f"{APP_VERSION}:{_BUILD_TIME}"
