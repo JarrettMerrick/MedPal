@@ -18,6 +18,14 @@ import { formatDateTimeStandard } from '../../utils/time';
 const { Title, Text } = Typography;
 const { Option } = Select;
 
+/**
+ * 供应商类型名称。
+ * [调整 2026-11-03] 原为 `getTypeName(type)` 函数，但调用方始终传空串、函数体也不读参数，
+ * 属于「看着像有分支、实际没有」的伪抽象。当前系统只有「制作厂商」一种类型，
+ * 收敛为一个常量，将来真出现多类型时再按需引入映射表。
+ */
+const SUPPLIER_TYPE_NAME = '制作厂商';
+
 // [修复 2026-09-04] 供应商设置页面组件
 const SupplierSettings: React.FC = () => {
   // [修复 2026-09-17] 从 App context 获取 message：与全局主题、国际化保持一致
@@ -211,10 +219,6 @@ const SupplierSettings: React.FC = () => {
     }
   };
 
-  // [修复 2026-09-04] 获取当前类型的中文名称
-  // [调整 2026-11-03] 当前仅一种供应商类型，入参从未参与判断，去掉无意义的形参
-  const getTypeName = () => '制作厂商';
-
   return (
     <div>
       {/* 面包屑导航 */}
@@ -269,7 +273,7 @@ const SupplierSettings: React.FC = () => {
 
       {/* 新增/编辑模态框 */}
       <Modal
-        title={editingItem ? `编辑${getTypeName()}` : `新增${getTypeName()}`}
+        title={`${editingItem ? '编辑' : '新增'}${SUPPLIER_TYPE_NAME}`}
         open={modalVisible}
         onOk={handleModalOk}
         onCancel={() => {

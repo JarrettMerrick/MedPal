@@ -31,7 +31,7 @@ import {
 } from '../../utils/permissions';
 import {
   addTaskFileRefs, changeTaskStatus, deleteTask, deleteTaskAttachment, deleteTaskFileRef,
-  getMemberOptions, getPurchaserOptions, getTask, saveInstall, savePurchase,
+  getPurchaserOptions, getTask, saveInstall, savePurchase,
   setTaskAttachmentExternalVisible, setTaskExternalVisible, taskAttachmentUrl, uploadTaskAttachment,
 } from '../../api/tasks';
 import type { DesignTask, InstallItem, PurchaseItem, TaskAttachment } from '../../types/task';
@@ -67,7 +67,6 @@ const TaskDetail: React.FC = () => {
   const [modalMode, setModalMode] = useState<ModalMode | null>(null);
   const [targetStatus, setTargetStatus] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
-  const [, setMemberOptions] = useState<{ value: string; label: string }[]>([]);
   // [新增 2026-10-17] 采购负责人候选：只包含拥有「采购职能」角色的账号
   const [purchaserOptions, setPurchaserOptions] = useState<{ value: string; label: string }[]>([]);
   // [新增 2026-09-30] 关联文件库文件（"关联附件"）
@@ -112,15 +111,6 @@ const TaskDetail: React.FC = () => {
   }, [taskId, message]);
 
   useEffect(() => { reload(); }, [reload]);
-
-  useEffect(() => {
-    getMemberOptions()
-      .then((list) => setMemberOptions(list.map((item) => ({
-        value: item.employee_id,
-        label: item.department ? `${item.name}（${item.employee_id} · ${item.department}）` : `${item.name}（${item.employee_id}）`,
-      }))))
-      .catch(() => setMemberOptions([]));
-  }, []);
 
   /**
    * [新增 2026-10-17] 打开采购相关弹窗时加载采购负责人候选。
