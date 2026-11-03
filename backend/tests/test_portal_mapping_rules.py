@@ -146,9 +146,9 @@ def main():
         else:
             raise AssertionError("内网账号禁用时不应允许开启外网映射")
 
-        print("[8] 公网服务开关：关闭后接口 403，重新开启恢复")
+        print("[8] MFRP服务开关：关闭后接口 403，重新开启恢复")
         assert get_feature_flags(db).get("mfrp") is True
-        assert any(item["key"] == "mfrp" for item in FEATURE_META), "功能开关页应包含公网服务"
+        assert any(item["key"] == "mfrp" for item in FEATURE_META), "功能开关页应包含 MFRP服务"
         checker = require_feature_enabled("mfrp")
         checker(db=db)  # 默认开启，不抛异常
         update_config(db, FEATURE_MFRP_KEY, "0", "admin")
@@ -157,9 +157,9 @@ def main():
             checker(db=db)
         except HTTPException as exc:
             assert exc.status_code == 403, exc.status_code
-            assert "公网服务" in str(exc.detail), exc.detail
+            assert "MFRP服务" in str(exc.detail), exc.detail
         else:
-            raise AssertionError("关闭公网服务后接口应返回 403")
+            raise AssertionError("关闭 MFRP服务后接口应返回 403")
         update_config(db, FEATURE_MFRP_KEY, "1", "admin")
         db.commit()
         checker(db=db)

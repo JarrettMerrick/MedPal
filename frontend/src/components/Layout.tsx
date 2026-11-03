@@ -305,7 +305,7 @@ const navGroups: Array<{
       },
       { path: '/data', label: '数据管理', icon: <DatabaseOutlined />, permission: PERM_DATA_EXPORT },
       // [新增 2026-11-02] MFRP服务：合并「采集包导入」「外网同步」，置于数据管理下方，
-      // 受「系统设置 → 功能开关 → 公网服务」与数据导入/导出权限共同控制。
+      // 受「系统设置 → 功能开关 → MFRP服务」与数据导入/导出权限共同控制。
       {
         path: '/mfrp',
         label: 'MFRP服务',

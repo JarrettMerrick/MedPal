@@ -7,7 +7,7 @@ import client from './client';
 // [新增 2026-10-17] 追加 file（文件管理，由「标识平面」类目迁出后独立控制）
 // [新增 2026-10-21] 追加 announcement（系统公告：登录弹窗 + 菜单「历史公告」）
 // [新增 2026-10-21] 追加 promo（宣传物料：医院标准宣传素材集中管理）
-// [新增 2026-11-02] 追加 mfrp（公网服务：MFRP服务菜单）
+// [新增 2026-11-02] 追加 mfrp（MFRP服务：采集包导入 / 外网同步）
 export type FeatureKey =
   | 'messages' | 'signage' | 'regulation' | 'tasks' | 'file' | 'announcement' | 'promo' | 'mfrp';
 

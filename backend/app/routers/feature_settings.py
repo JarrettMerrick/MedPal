@@ -117,10 +117,10 @@ FEATURE_META = [
         ),
     },
     {
-        # [新增 2026-11-02] 公网服务：合并「采集包导入」与「外网同步」为 MFRP服务
+        # [新增 2026-11-02] MFRP服务：采集包导入 + 外网同步合并为一个开关
         "key": "mfrp",
         "config_key": FEATURE_CONFIG_KEYS["mfrp"],
-        "label": "公网服务",
+        "label": "MFRP服务",
         "applies_to": "左侧菜单「系统 → MFRP服务」（采集包导入 / 外网同步）",
         "description": (
             "MFRP服务：外网 H5 采集包导入、外网协作站基线/回传同步与账号映射。"

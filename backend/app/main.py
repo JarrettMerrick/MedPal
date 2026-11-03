@@ -648,7 +648,7 @@ _FEATURE_FILE_DEPS = [Depends(require_feature_enabled("file"))]
 _FEATURE_ANNOUNCEMENT_DEPS = [Depends(require_feature_enabled("announcement"))]
 # [新增 2026-10-21] 宣传物料：单位可整体停用该模块（关闭后菜单隐藏、接口 403）。
 _FEATURE_PROMO_DEPS = [Depends(require_feature_enabled("promo"))]
-# [新增 2026-11-02] 公网服务：MFRP服务（采集包导入 + 外网同步）总开关
+# [新增 2026-11-02] MFRP服务（采集包导入 + 外网同步）总开关
 _FEATURE_MFRP_DEPS = [Depends(require_feature_enabled("mfrp"))]
 
 app.include_router(auth.router)
@@ -715,7 +715,7 @@ app.include_router(file_taxonomy.tag_router, dependencies=_FEATURE_FILE_DEPS)
 app.include_router(tasks.router, dependencies=_FEATURE_TASKS_DEPS)
 # [新增 2026-10-30] 外网协作站：不受单一功能开关约束（基线同时含任务与标识），
 # 由 data.export / data.import 双权限点控制。
-# [新增 2026-11-02] 外网同步纳入「公网服务」总开关，关闭后接口统一 403
+# [新增 2026-11-02] 外网同步纳入「MFRP服务」总开关，关闭后接口统一 403
 app.include_router(portal_sync.router, dependencies=_FEATURE_MFRP_DEPS)
 # [新增 2026-10-16] 自动运维：作业清单、手动执行、健康快照。
 # 权限点为 system.backup（「数据备份」，默认仅超管），在各接口内聚；不受功能开关约束

@@ -87,7 +87,7 @@ FEATURE_LABELS = {
     "file": "文件管理",
     "announcement": "系统公告",
     "promo": "宣传物料",
-    "mfrp": "公网服务",
+    "mfrp": "MFRP服务",
 }
 # 开关类配置：写入时统一规范化为 "1"/"0"
 SWITCH_CONFIG_KEYS = frozenset({
@@ -114,7 +114,7 @@ ALLOWED_CONFIG_KEYS = frozenset({
     FEATURE_FILE_KEY,               # 功能开关 - 文件管理
     FEATURE_ANNOUNCEMENT_KEY,       # 功能开关 - 系统公告
     FEATURE_PROMO_KEY,              # 功能开关 - 宣传物料
-    FEATURE_MFRP_KEY,               # 功能开关 - 公网服务（MFRP服务）
+    FEATURE_MFRP_KEY,               # 功能开关 - MFRP服务（采集包导入 / 外网同步）
 })
 
 # [新增 2026-09-10] 按 key 的长度上限（未列出者使用 MAX_CONFIG_VALUE_LEN）
@@ -252,9 +252,9 @@ def init_default_configs(db: Session):
          "description": "功能开关 - 标识平面与标识设置（1 开 / 0 关）"},
         {"key": FEATURE_REGULATION_KEY, "value": "1",
          "description": "功能开关 - 制度牌（1 开 / 0 关）"},
-        # [新增 2026-11-02] 公网服务：MFRP服务（采集包导入 + 外网同步）
+        # [新增 2026-11-02] MFRP服务：采集包导入 + 外网同步总开关
         {"key": FEATURE_MFRP_KEY, "value": "1",
-         "description": "功能开关 - 公网服务（1 开 / 0 关）"},
+         "description": "功能开关 - MFRP服务（1 开 / 0 关）"},
     ]
     for item in defaults:
         existing = get_config(db, item["key"])
