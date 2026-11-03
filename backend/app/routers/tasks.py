@@ -32,7 +32,7 @@ from app.dependencies import (
     PERM_FILE_VIEW, PERM_TASK_CREATE, PERM_TASK_DELETE, PERM_TASK_EDIT, PERM_TASK_INSTALL,
     PERM_TASK_PURCHASE, PERM_TASK_STATUS, PERM_TASK_VIEW, PERM_TASK_VIEW_AMOUNT,
     TASK_MANAGER_PERMS, get_current_user, has_permission, is_task_manager,
-    require_any_permission, require_permission,
+    require_any_permission, require_feature_enabled, require_permission,
 )
 from app.models.task import (
     ACTIVE_STATUSES, STATUS_CANCELLED, STATUS_INSTALLED, STATUS_LABELS, STATUS_QUEUED,
@@ -561,7 +561,8 @@ def upload_attachment(
     }
 
 
-@router.patch("/{task_id}/external-visible")
+# [调整 2026-11-03] 挂 MFRP 功能开关：开关关闭时该接口与「外网同步」入口一起失效（403）
+@router.patch("/{task_id}/external-visible", dependencies=[Depends(require_feature_enabled("mfrp"))])
 def set_task_external_visible(
     task_id: int,
     payload: dict,
@@ -588,7 +589,8 @@ def set_task_external_visible(
     return {"id": task.id, "external_visible": bool(task.external_visible)}
 
 
-@router.patch("/{task_id}/attachments/{attachment_id}/external-visible")
+# [调整 2026-11-03] 同上：附件级共享标记同样归 MFRP 开关管
+@router.patch("/{task_id}/attachments/{attachment_id}/external-visible", dependencies=[Depends(require_feature_enabled("mfrp"))])
 def set_attachment_external_visible(
     task_id: int,
     attachment_id: int,

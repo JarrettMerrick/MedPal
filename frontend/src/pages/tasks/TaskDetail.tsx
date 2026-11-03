@@ -49,6 +49,8 @@ import PageHeader from '../../components/PageHeader';
 // [新增 2026-09-30] 从文件库关联设计文件（与"上传新附件"互补）
 import TaskFilePicker, { type PickedFile } from '../../components/TaskFilePicker';
 import { getErrorMessage } from '../../utils/format';
+// [新增 2026-11-03] MFRP服务开关：关闭时隐藏「MFRP共享」入口（与后端 403 保持同口径）
+import { useFeatures } from '../../contexts/FeaturesContext';
 
 const { Text, Paragraph } = Typography;
 
@@ -60,6 +62,9 @@ const TaskDetail: React.FC = () => {
   const navigate = useNavigate();
   const { user } = useAuth();
   const { message } = App.useApp();
+  const { isEnabled } = useFeatures();
+  // MFRP服务开关（系统设置 → 功能开关）关闭时，共享入口整体不渲染
+  const mfrpEnabled = isEnabled('mfrp');
   const [form] = Form.useForm();
 
   const [task, setTask] = useState<DesignTask | null>(null);
@@ -568,7 +573,7 @@ const TaskDetail: React.FC = () => {
           <Space wrap>
             {task?.source === 'external' && <Tag color="blue">外网提交</Tag>}
             {task?.external_submitter && <Tag>{task.external_submitter}</Tag>}
-            {canEdit && task && (
+            {canEdit && task && mfrpEnabled && (
               <Space size={4}>
                 <Switch
                   size="small"
@@ -576,14 +581,14 @@ const TaskDetail: React.FC = () => {
                   onChange={async (checked) => {
                     try {
                       await setTaskExternalVisible(task.id, checked);
-                      message.success(checked ? '已共享到外网' : '已取消共享');
+                      message.success(checked ? '已开启 MFRP 共享' : '已取消 MFRP 共享');
                       await reload();
                     } catch (err) {
                       message.error(getErrorMessage(err));
                     }
                   }}
                 />
-                <span style={{ fontSize: 12 }}>共享到外网</span>
+                <span style={{ fontSize: 12 }}>MFRP共享</span>
               </Space>
             )}
             <Button icon={<ReloadOutlined />} onClick={reload} loading={loading}>刷新</Button>
