@@ -163,6 +163,8 @@ def list_schedules(
 ):
     """各作业的执行计划（默认值 + 自定义值 + 是否被改过）"""
     overrides = ops_schedule_service.load_overrides(db)
+    # [新增 2026-11-05] 升级时固化的默认计划不算「管理员自定义」
+    snapshot_ids = ops_schedule_service.snapshot_job_ids(db)
     items = []
     for job in ops_registry.iter_jobs():
         effective = ops_schedule_service.get_effective(db, job, overrides)
@@ -179,7 +181,7 @@ def list_schedules(
             "schedule_text": ops_schedule_service.describe(effective),
             "default_schedule": default,
             "default_schedule_text": ops_schedule_service.describe(default),
-            "is_customized": job["id"] in overrides,
+            "is_customized": job["id"] in overrides and job["id"] not in snapshot_ids,
         })
     return {
         "jobs": items,

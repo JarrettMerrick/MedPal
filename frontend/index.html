@@ -9,9 +9,267 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta name="robots" content="noindex, nofollow" />
     <title>MedPal信息管理系统</title>
+
+    <!--
+      启动画面（Boot Splash）
+      ====================================================================
+      [新增 2026-11-30] 服务器部署在海外，主包与 antd 依赖在生产环境有数百 KB，
+      跨洋拉取时首页会出现数秒**纯白空屏**（此时 React 尚未下载，任何 React 组件
+      都帮不上忙），用户容易误判为「系统卡死」而反复刷新，反而更慢。
+
+      因此启动画面必须写在 index.html 里、以**内联 CSS 零网络依赖**渲染：
+
+      1. 生命周期：main.tsx 在 React 首帧提交后给 #mp-splash 加 .is-hidden，
+         淡出结束即 remove。这里不需要任何脚本，也就不会与 CSP 的
+         `script-src 'self'` 冲突（内联 <script> 将来会被拦截）。
+      2. 视觉语言：沿用登录页的品牌青蓝与「脉搏」意象 —— 同心圆环代表心搏扩散，
+         下方 ECG 波形中有一道光带持续跑过，与 AuthDecor 的胶囊组呼应。
+         刻意使用品牌深色底而非页面底色：浅色/深色主题下淡出时都不会突兀，
+         读起来像一次「品牌开场」而不是页面闪烁。
+      3. 兜底：若 8 秒后仍未淡出（JS 加载失败/网络中断），自动浮出提示文案，
+         把"等待"变成"可操作的信息"，避免无限等待。
+      4. 无障碍：role="status" + aria-live="polite" 播报状态；
+         prefers-reduced-motion 下关闭全部动画，只保留静态图形与文案。
+    -->
+    <style>
+      html,
+      body {
+        margin: 0;
+        padding: 0;
+        height: 100%;
+      }
+
+      /* 启动期间 body 用品牌深青底色，避免加载瞬间闪出白边 */
+      body.mp-booting {
+        background: #0a6771;
+      }
+
+      #mp-splash {
+        position: fixed;
+        inset: 0;
+        z-index: 9999;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        /* 浅色主题下淡出到白、深色主题下淡出到近黑，渐变本身在两种主题下都成立 */
+        background:
+          radial-gradient(circle at 50% 38%, #11889a 0%, #0a6771 52%, #07454c 100%);
+        transition: opacity 0.46s ease, transform 0.46s ease;
+      }
+
+      #mp-splash.is-hidden {
+        opacity: 0;
+        transform: scale(1.015);
+        pointer-events: none;
+      }
+
+      .mp-splash__stage {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        padding: 24px;
+        text-align: center;
+        animation: mpSplashStage 0.7s cubic-bezier(0.22, 0.61, 0.36, 1) both;
+      }
+
+      /* ---------- 心搏：同心圆环扩散 + 中心实心点 ---------- */
+      .mp-splash__pulse {
+        position: relative;
+        width: 56px;
+        height: 56px;
+        margin-bottom: 30px;
+      }
+
+      .mp-splash__ring {
+        position: absolute;
+        inset: 0;
+        border: 1.5px solid rgba(255, 255, 255, 0.42);
+        border-radius: 50%;
+        animation: mpSplashRing 2.4s cubic-bezier(0.16, 0.84, 0.44, 1) infinite;
+      }
+
+      .mp-splash__ring--late {
+        animation-delay: 1.2s;
+      }
+
+      .mp-splash__core {
+        position: absolute;
+        top: 50%;
+        left: 50%;
+        width: 17px;
+        height: 17px;
+        margin: -8.5px 0 0 -8.5px;
+        border-radius: 50%;
+        background: #ffffff;
+        box-shadow: 0 0 18px rgba(127, 227, 238, 0.85);
+        animation: mpSplashCore 1.2s ease-in-out infinite;
+      }
+
+      /* ---------- 文案 ---------- */
+      .mp-splash__title {
+        font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC",
+          "Microsoft YaHei", "Hiragino Sans GB", sans-serif;
+        font-size: 17px;
+        font-weight: 500;
+        letter-spacing: 0.18em;
+        /* 中文加字距后右侧会多出空隙，左移半格让视觉居中 */
+        text-indent: 0.18em;
+        color: rgba(255, 255, 255, 0.96);
+      }
+
+      .mp-splash__hint {
+        margin-top: 10px;
+        font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC",
+          "Microsoft YaHei", "Hiragino Sans GB", sans-serif;
+        font-size: 12.5px;
+        letter-spacing: 0.02em;
+        color: rgba(255, 255, 255, 0.6);
+      }
+
+      /* ---------- ECG 波形：底纹 + 循环光带 ---------- */
+      .mp-splash__ecg {
+        width: 260px;
+        height: 48px;
+        margin-top: 26px;
+        overflow: visible;
+      }
+
+      .mp-splash__ecg-base,
+      .mp-splash__ecg-beam {
+        fill: none;
+        stroke-linecap: round;
+        stroke-linejoin: round;
+        stroke-width: 2;
+      }
+
+      .mp-splash__ecg-base {
+        stroke: rgba(255, 255, 255, 0.2);
+      }
+
+      .mp-splash__ecg-beam {
+        stroke: #8ff0f8;
+        stroke-dasharray: 110 890;
+        filter: drop-shadow(0 0 5px rgba(143, 240, 248, 0.9));
+        animation: mpSplashBeam 2.4s linear infinite;
+      }
+
+      /* ---------- 超时兜底：8 秒后浮出可操作提示 ---------- */
+      .mp-splash__fallback {
+        margin-top: 22px;
+        font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC",
+          "Microsoft YaHei", "Hiragino Sans GB", sans-serif;
+        font-size: 12px;
+        letter-spacing: 0.02em;
+        color: rgba(255, 255, 255, 0.78);
+        opacity: 0;
+        animation: mpSplashFallback 0.6s ease 8s forwards;
+      }
+
+      @keyframes mpSplashStage {
+        from {
+          opacity: 0;
+          transform: translateY(10px);
+        }
+        to {
+          opacity: 1;
+          transform: translateY(0);
+        }
+      }
+
+      @keyframes mpSplashRing {
+        0% {
+          transform: scale(0.62);
+          opacity: 0.55;
+        }
+        75%,
+        100% {
+          transform: scale(1.5);
+          opacity: 0;
+        }
+      }
+
+      @keyframes mpSplashCore {
+        0%,
+        100% {
+          transform: scale(1);
+          opacity: 0.95;
+        }
+        42% {
+          transform: scale(1.18);
+          opacity: 1;
+        }
+      }
+
+      /* pathLength 归一化为 1000，故 dashoffset 直接按百分比语义书写 */
+      @keyframes mpSplashBeam {
+        from {
+          stroke-dashoffset: 1000;
+        }
+        to {
+          stroke-dashoffset: 0;
+        }
+      }
+
+      @keyframes mpSplashFallback {
+        to {
+          opacity: 1;
+        }
+      }
+
+      @media (prefers-reduced-motion: reduce) {
+        .mp-splash__stage,
+        .mp-splash__ring,
+        .mp-splash__core,
+        .mp-splash__ecg-beam,
+        .mp-splash__fallback {
+          animation: none;
+        }
+        .mp-splash__ring {
+          opacity: 0.28;
+          transform: scale(1.22);
+        }
+        .mp-splash__fallback {
+          opacity: 0.78;
+        }
+        #mp-splash {
+          transition: opacity 0.2s linear;
+        }
+      }
+    </style>
   </head>
-  <body>
+  <body class="mp-booting">
     <div id="root"></div>
+
+    <div id="mp-splash" role="status" aria-live="polite">
+      <div class="mp-splash__stage">
+        <div class="mp-splash__pulse" aria-hidden="true">
+          <span class="mp-splash__ring"></span>
+          <span class="mp-splash__ring mp-splash__ring--late"></span>
+          <span class="mp-splash__core"></span>
+        </div>
+
+        <div class="mp-splash__title">正在唤醒系统</div>
+        <div class="mp-splash__hint">首次加载需要一点时间，之后就快了</div>
+
+        <svg class="mp-splash__ecg" viewBox="0 0 300 56" aria-hidden="true">
+          <path
+            class="mp-splash__ecg-base"
+            pathLength="1000"
+            d="M0,28 L18,28 L24,23 L30,28 L38,28 L42,32 L46,6 L50,48 L54,30 L60,28 L68,28 L74,24 L80,28 L118,28 L124,23 L130,28 L138,28 L142,32 L146,6 L150,48 L154,30 L160,28 L168,28 L174,24 L180,28 L218,28 L224,23 L230,28 L238,28 L242,32 L246,6 L250,48 L254,30 L260,28 L268,28 L274,24 L280,28 L300,28"
+          />
+          <path
+            class="mp-splash__ecg-beam"
+            pathLength="1000"
+            d="M0,28 L18,28 L24,23 L30,28 L38,28 L42,32 L46,6 L50,48 L54,30 L60,28 L68,28 L74,24 L80,28 L118,28 L124,23 L130,28 L138,28 L142,32 L146,6 L150,48 L154,30 L160,28 L168,28 L174,24 L180,28 L218,28 L224,23 L230,28 L238,28 L242,32 L246,6 L250,48 L254,30 L260,28 L268,28 L274,24 L280,28 L300,28"
+          />
+        </svg>
+
+        <div class="mp-splash__fallback">
+          加载时间比平时长，请检查网络连接，或刷新页面重试
+        </div>
+      </div>
+    </div>
+
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

@@ -10,38 +10,42 @@
  */
 
 export const TASK_STATUS_ORDER = [
-  'queued', 'copy_check', 'designing', 'reviewing',
-  'pending_purchase', 'purchasing', 'installed', 'cancelled',
+  'queued', 'copy_check', 'designing', 'reviewing', 'revising',
+  'pending_purchase', 'purchasing', 'to_confirm', 'installed', 'cancelled',
 ] as const;
 
-// [调整 2026-10-17] 与后端 models/task.py 的 STATUS_LABELS 对齐：
-// 排队 / 核对文案 / 设计 / 待审核 / 待采购 / 采购中 / 任务完成
+// [调整 2026-11-04] 与后端 models/task.py 的 STATUS_LABELS 对齐：
+// 排队 / 核对文案 / 设计中 / 待审核 / 需修改 / 待下采购订单 / 采购处理中 / 待验收 / 任务完成
 export const TASK_STATUS_MAP: Record<string, { label: string; color: string }> = {
   queued: { label: '排队', color: 'default' },
   copy_check: { label: '核对文案', color: 'processing' },
-  designing: { label: '设计', color: 'processing' },
+  designing: { label: '设计中', color: 'processing' },
   reviewing: { label: '待审核', color: 'warning' },
-  pending_purchase: { label: '待采购', color: 'orange' },
-  purchasing: { label: '采购中', color: 'geekblue' },
+  revising: { label: '需修改', color: 'error' },
+  pending_purchase: { label: '待下采购订单', color: 'orange' },
+  purchasing: { label: '采购处理中', color: 'geekblue' },
+  to_confirm: { label: '待验收', color: 'cyan' },
   installed: { label: '任务完成', color: 'success' },
   cancelled: { label: '已作废', color: 'default' },
 };
 
 /** 进行中状态（已离开队列但未终结），用于列表分组与筛选项 */
 export const TASK_ACTIVE_STATUSES = [
-  'copy_check', 'designing', 'reviewing', 'pending_purchase', 'purchasing',
+  'copy_check', 'designing', 'reviewing', 'revising',
+  'pending_purchase', 'purchasing', 'to_confirm',
 ];
 
 /**
  * 主流程步骤（详情页 Steps 展示）。
- * 需要制作：排队 → 核对文案 → 设计 → 待审核 → 待采购 → 采购中 → 任务完成
- * 不需要制作：跳过采购两环节，待审核通过即任务完成。
+ * [调整 2026-11-04] 新增「需修改」与「待验收」：
+ * 需要制作：排队 → 核对文案 → 设计中 → 待审核 → 待下采购订单 → 采购处理中 → 待验收 → 任务完成
+ * 不需要制作：跳过采购两环节，待审核通过后直接待验收。
  */
 export const TASK_FLOW_PRODUCTION = [
-  'queued', 'copy_check', 'designing', 'reviewing', 'pending_purchase', 'purchasing', 'installed',
+  'queued', 'copy_check', 'designing', 'reviewing', 'pending_purchase', 'purchasing', 'to_confirm', 'installed',
 ] as const;
 export const TASK_FLOW_NO_PRODUCTION = [
-  'queued', 'copy_check', 'designing', 'reviewing', 'installed',
+  'queued', 'copy_check', 'designing', 'reviewing', 'to_confirm', 'installed',
 ] as const;
 
 /** 状态机里当前状态的「下一步」 */
@@ -77,11 +81,15 @@ export const nextTaskAction = (
     case 'reviewing':
       return needProduction
         ? { to: 'pending_purchase', label: '审核完成' }
-        : { to: 'installed', label: '审核完成（任务完成）' };
+        : { to: 'to_confirm', label: '审核通过' };
+    case 'revising':
+      return { to: 'designing', label: '重新设计' };
     case 'pending_purchase':
       return { to: 'purchasing', label: '提交采购单', needsPurchase: true };
     case 'purchasing':
-      return { to: 'installed', label: '验收完成', needsInstall: true };
+      return { to: 'to_confirm', label: '采购完成' };
+    case 'to_confirm':
+      return { to: 'installed', label: '验收确认', needsInstall: true };
     default:
       // 任务完成 / 已作废没有下一步
       return null;
@@ -106,17 +114,21 @@ export const TASK_ATTACHMENT_TIP = '支持 jpg / png / webp / pdf / docx / xlsx 
 export const TASK_ATTACHMENT_MAX_COUNT = 20;
 /** 单文件大小上限（20MB，与后端校验一致） */
 export const TASK_ATTACHMENT_MAX_SIZE_MB = 20;
+/** [新增 2026-11-04] 设计文件单文件上限（300MB，与后端 task_design_file_max_size_mb 一致） */
+export const TASK_DESIGN_FILE_MAX_SIZE_MB = 300;
+export const TASK_DESIGN_FILE_TIP = '设计源文件单文件 ≤300MB，支持 jpg / png / webp / pdf / docx / xlsx / zip';
 
 /** 状态名（找不到时原样返回，避免界面上出现空白） */
 export const taskStatusLabel = (status?: string | null): string =>
   (status && TASK_STATUS_MAP[status]?.label) || status || '-';
 
-// [新增 2026-10-05] 任务类型：标识 / 平面 / 拍摄 / 宣传
+// [新增 2026-10-05] 需求类型（原「任务类型」）：标识标牌 / 平面设计 / 视频拍摄 / 文案发表
+// [调整 2026-11-04] 选项中文名改为完整表述；英文短码不变，存量数据无需迁移
 export const TASK_TYPE_MAP: Record<string, { label: string; color: string }> = {
-  signage: { label: '标识', color: 'blue' },
-  floorplan: { label: '平面', color: 'cyan' },
-  photo: { label: '拍摄', color: 'purple' },
-  promotion: { label: '宣传', color: 'orange' },
+  signage: { label: '标识标牌', color: 'blue' },
+  floorplan: { label: '平面设计', color: 'cyan' },
+  photo: { label: '视频拍摄', color: 'purple' },
+  promotion: { label: '文案发表', color: 'orange' },
 };
 
 /** 表单下拉与筛选项 */

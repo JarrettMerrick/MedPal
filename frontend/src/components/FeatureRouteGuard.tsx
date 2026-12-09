@@ -45,8 +45,6 @@ const FEATURE_PATH_PREFIXES: Array<{ prefix: string; feature: FeatureKey }> = [
   { prefix: '/announcements', feature: 'announcement' },
   // [新增 2026-10-21] 宣传物料
   { prefix: '/materials', feature: 'promo' },
-  // [新增 2026-11-02] MFRP服务（采集包导入 / 外网同步）
-  { prefix: '/mfrp', feature: 'mfrp' },
 ];
 
 const FeatureRouteGuard: React.FC<{ children: React.ReactNode }> = ({ children }) => {

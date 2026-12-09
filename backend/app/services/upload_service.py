@@ -909,12 +909,9 @@ def build_referenced_set(db) -> set[str]:
         if row.cover_path:
             referenced.add(row.cover_path)
 
-    # [新增 2026-10-30] 外网巡检异常待确认照片（uploads/inspection/review/）。
-    # 这是新增的"存路径"字段；漏登记会被每日孤儿清理当作垃圾删除。
-    from app.models.portal_sync import PortalInspectionReview
-    for row in db.query(PortalInspectionReview.photo).all():
-        if row.photo:
-            referenced.add(row.photo)
+    # [移除 2026-11-30] 外网巡检异常待确认照片（PortalInspectionReview.photo）：
+    # MFRP 外网协作站下线，该模型已删除。历史遗留的 uploads/inspection/review/ 文件
+    # 若不再被任何记录引用，会被每日孤儿清理按正常流程回收。
 
     return referenced
 

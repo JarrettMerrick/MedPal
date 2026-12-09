@@ -79,7 +79,7 @@ def _task_rows(db: Session, tasks: list[DesignTask], stats: dict, include_amount
     )
 
     headers = [
-        "排期序号", "需求编号", "类型", "需求标题", "状态", "紧急度", "需求时间", "剩余工作日",
+        "排期序号", "需求编号", "需求类型", "需求标题", "状态", "紧急度", "需求时间", "剩余工作日",
         "是否逾期", "项目负责人", "申请人", "录入人", "采购单号", "采购负责人",
         "计划完成日期", "预计完成日期", "预计来源", "生成时间", "备注",
     ]
@@ -106,7 +106,8 @@ def _task_rows(db: Session, tasks: list[DesignTask], stats: dict, include_amount
             names.get(task.owner_user_id or "", task.owner_user_id or ""),
             names.get(task.applicant_user_id or "", task.applicant_user_id or ""),
             names.get(task.creator_user_id or "", task.creator_user_id or ""),
-            task.purchase_no or "",
+            # [调整 2026-11-03] 导出优先物资需求单号，兼容历史采购单号
+            task.material_req_no or task.purchase_no or "",
             names.get(task.purchase_owner or "", task.purchase_owner or ""),
             task.planned_finish_date.strftime("%Y-%m-%d") if task.planned_finish_date else "",
             estimate_date.strftime("%Y-%m-%d") if estimate_date else "",
@@ -154,7 +155,7 @@ def build_tasks_workbook(
             if task is None:
                 continue
             ws_purchase.append([
-                task.oa_no, task.title, task.purchase_no or "",
+                task.oa_no, task.title, task.material_req_no or task.purchase_no or "",
                 names.get(task.purchase_owner or "", task.purchase_owner or ""),
                 item.item_name, item.spec or "", item.craft or "",
                 item.quantity if item.quantity is not None else "", item.remark or "",

@@ -15,20 +15,25 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import {
-  App, Button, Card, Col, DatePicker, Form, Image, Input, Row, Select, Space, Switch,
-  Typography, Upload,
+  App, Button, Card, Checkbox, Col, DatePicker, Flex, Form, Image, Input, Modal, Popconfirm,
+  Radio, Row, Select, Space, Typography, Upload,
 } from 'antd';
 import type { UploadFile } from 'antd';
-import { UploadOutlined } from '@ant-design/icons';
+import { DeleteOutlined, StopOutlined, UploadOutlined } from '@ant-design/icons';
 import dayjs from 'dayjs';
 // [新增 2026-10-17] 附件选择后按图片/普通文件区分预览能力
 import { isImageFile } from '../../utils/imageUtils';
 import PageContainer from '../../components/PageContainer';
 import PageHeader from '../../components/PageHeader';
 import {
-  createTask, getMemberOptions, getOwnerOptions, getTask, updateTask, uploadTaskAttachment,
+  changeTaskStatus, createTask, deleteTask, getMemberOptions, getOwnerOptions, getTask,
+  updateTask,
 } from '../../api/tasks';
+// [新增 2026-11-04] 附件分片上传（断点续传 + 全局进度弹窗）
+import { uploadTaskAttachmentChunked } from '../../utils/chunkedUpload';
+import { useUploadProgress } from '../../contexts/UploadProgressContext';
 import { useAuth } from '../../contexts/AuthContext';
+import { PERM_TASK_DELETE, PERM_TASK_STATUS, hasPermission } from '../../utils/permissions';
 import type { MemberOption } from '../../types/task';
 // [新增 2026-10-05] 任务类型下拉选项；[新增 2026-10-17] 附件白名单与上限
 import {
@@ -42,11 +47,13 @@ const { TextArea } = Input;
 
 interface FormValues {
   oa_no?: string;
+  has_oa?: boolean;
   title: string;
   task_type?: string;
   requirement?: string;
   need_production?: boolean;
   production_spec?: string;
+  material_req_no?: string;
   applicant_user_id?: string;
   owner_user_id?: string;
   member_ids?: string[];
@@ -60,6 +67,8 @@ const TaskForm: React.FC = () => {
   const navigate = useNavigate();
   const { message } = App.useApp();
   const { user } = useAuth();
+  // [新增 2026-11-04] 附件上传进度统一走全局弹窗
+  const { trackUpload } = useUploadProgress();
   const [form] = Form.useForm<FormValues>();
 
   const [options, setOptions] = useState<MemberOption[]>([]);
@@ -76,6 +85,14 @@ const TaskForm: React.FC = () => {
   const [previewOpen, setPreviewOpen] = useState(false);
   const [previewSrc, setPreviewSrc] = useState('');
   const previewBlobRef = useRef<string | null>(null);
+  // [新增 2026-11-03] 编辑页承载「作废 / 删除」操作：需要知道当前状态决定按钮显隐
+  const [taskStatus, setTaskStatus] = useState<string>('');
+  const [cancelOpen, setCancelOpen] = useState(false);
+  const [cancelReason, setCancelReason] = useState('');
+  const [cancelling, setCancelling] = useState(false);
+  const canStatus = hasPermission(user, PERM_TASK_STATUS);
+  const canDelete = hasPermission(user, PERM_TASK_DELETE);
+  const isTerminal = taskStatus === 'installed' || taskStatus === 'cancelled';
 
   const closePreview = () => {
     setPreviewOpen(false);
@@ -104,6 +121,8 @@ const TaskForm: React.FC = () => {
   };
   // 「是否需要制作」勾选后展示「制作规格要求」输入框（Form.useWatch 实时联动）
   const needProduction = Form.useWatch('need_production', form);
+  // 「无OA申请」勾选后置灰 OA 单号输入框（Form.useWatch 实时联动）
+  const hasOa = Form.useWatch('has_oa', form);
 
   const loadOptions = async (keyword?: string) => {
     setSearching(true);
@@ -151,8 +170,10 @@ const TaskForm: React.FC = () => {
     setLoading(true);
     getTask(Number(id))
       .then((task) => {
+        setTaskStatus(task.status);
         form.setFieldsValue({
           oa_no: task.oa_no,
+          has_oa: !!task.has_oa,
           title: task.title,
           task_type: task.task_type || undefined,
           requirement: task.requirement || undefined,
@@ -192,6 +213,7 @@ const TaskForm: React.FC = () => {
       const payload = {
         // [调整 2026-10-17] 编号可留空：留空时后端自动生成（无 OA 申请场景）
         oa_no: values.oa_no?.trim() || null,
+        has_oa: !!values.has_oa,
         title: values.title.trim(),
         task_type: values.task_type || null,
         requirement: values.requirement || null,
@@ -216,10 +238,13 @@ const TaskForm: React.FC = () => {
       }
 
       // [新增 2026-10-17] 文案附件：需求保存成功后逐个上传（可选，失败不阻塞保存结果）
+      // [调整 2026-11-04] 改为分片上传：断点续传 + 全局进度弹窗
       let failed = 0;
       for (const file of files) {
         try {
-          await uploadTaskAttachment(taskId, file);
+          await trackUpload(file.name, (onProgress) => uploadTaskAttachmentChunked({
+            taskId, file, purpose: 'attachment', onProgress,
+          }));
         } catch {
           failed += 1;
         }
@@ -244,6 +269,38 @@ const TaskForm: React.FC = () => {
     label: item.department ? `${item.name}（${item.employee_id} · ${item.department}）` : `${item.name}（${item.employee_id}）`,
   }));
 
+  // [新增 2026-11-03] 作废需求（原详情页入口迁入）
+  const handleCancel = async () => {
+    const reason = cancelReason.trim();
+    if (!reason) {
+      message.warning('请填写作废原因');
+      return;
+    }
+    setCancelling(true);
+    try {
+      await changeTaskStatus(Number(id), 'cancelled', { remark: reason });
+      message.success('需求已作废');
+      setCancelOpen(false);
+      setCancelReason('');
+      navigate('/tasks');
+    } catch (err) {
+      message.error(getErrorMessage(err));
+    } finally {
+      setCancelling(false);
+    }
+  };
+
+  // [新增 2026-11-03] 删除需求（原详情页入口迁入）
+  const handleDelete = async () => {
+    try {
+      await deleteTask(Number(id));
+      message.success('任务已删除');
+      navigate('/tasks');
+    } catch (err) {
+      message.error(getErrorMessage(err));
+    }
+  };
+
   return (
     <PageContainer maxWidth={860}>
       <PageHeader
@@ -259,43 +316,70 @@ const TaskForm: React.FC = () => {
           disabled={submitting}
         >
           <Row gutter={16}>
+            {/* 第一行：OA 单号 + 需求时间 */}
             <Col xs={24} md={12}>
-              <Form.Item
-                name="oa_no"
-                label="需求编号"
-                extra={isEdit
-                  ? '需求编号提交后不可修改（与 OA 流程单 / 流转记录一一对应）'
-                  : '有 OA 申请请填写 OA 流程编号；没有可留空，系统会自动生成编号'}
-                rules={[{ max: 64, message: '不能超过 64 个字符' }]}
-              >
-                <Input
-                  placeholder={isEdit ? undefined : '如 OA-2026-0912（留空自动生成）'}
-                  disabled={isEdit}
-                  maxLength={64}
-                />
+              <Form.Item label="OA 单号" required style={{ marginBottom: 0 }}>
+                <Flex gap={8} align="flex-start">
+                  <Form.Item
+                    name="oa_no"
+                    noStyle
+                    rules={[
+                      { max: 64, message: '不能超过 64 个字符' },
+                      {
+                        validator: (_, value) => {
+                          if (!hasOa && (!value || !value.trim())) {
+                            return Promise.reject(new Error('请填写 OA 单号，或勾选「无OA申请」'));
+                          }
+                          return Promise.resolve();
+                        },
+                      },
+                    ]}
+                  >
+                    <Input
+                      placeholder={isEdit ? undefined : (hasOa ? '无OA，编号自动生成' : 'YYSJ20260101001')}
+                      disabled={isEdit || hasOa}
+                      maxLength={64}
+                      style={{ flex: 1 }}
+                    />
+                  </Form.Item>
+                  <Form.Item name="has_oa" valuePropName="checked" noStyle>
+                    <Checkbox
+                      disabled={isEdit}
+                      onChange={(e) => {
+                        if (e.target.checked) form.setFieldsValue({ oa_no: undefined });
+                        else form.validateFields(['oa_no']);
+                      }}
+                    >
+                      无OA申请
+                    </Checkbox>
+                  </Form.Item>
+                </Flex>
               </Form.Item>
             </Col>
             <Col xs={24} md={12}>
+              <Form.Item name="demand_date" label="需求时间">
+                <DatePicker style={{ width: '100%' }} placeholder="选择需求时间" />
+              </Form.Item>
+            </Col>
+            {/* 第二行：标题（独占一行） */}
+            <Col span={24}>
               <Form.Item
                 name="title"
-                label="需求标题"
-                rules={[{ required: true, message: '请填写需求标题' }, { max: 200 }]}
+                label="标题"
+                rules={[{ required: true, message: '请填写标题' }, { max: 200 }]}
               >
                 <Input placeholder="如 门诊楼导视标识设计" maxLength={200} />
               </Form.Item>
             </Col>
-            <Col xs={24} md={12}>
+            {/* 第三行：申请人 + 负责人 + 关联账号 */}
+            <Col xs={24} md={8}>
               <Form.Item
-                name="demand_date"
-                label="需求时间（交付完成）"
+                name="applicant_user_id"
+                label="申请人"
+                rules={[{ required: true, message: '请选择申请人' }]}
               >
-                <DatePicker style={{ width: '100%' }} placeholder="选择安装交付完成时间" />
-              </Form.Item>
-            </Col>
-            <Col xs={24} md={12}>
-              <Form.Item name="applicant_user_id" label="申请人账号">
                 <Select
-                  allowClear showSearch placeholder="选择 OA 流程申请人"
+                  showSearch placeholder="选择申请人"
                   optionFilterProp="label"
                   loading={searching}
                   onSearch={(value) => loadOptions(value)}
@@ -303,23 +387,15 @@ const TaskForm: React.FC = () => {
                 />
               </Form.Item>
             </Col>
-            {/* [新增 2026-10-05] 任务类型：标识 / 平面 / 拍摄 / 宣传（可留空） */}
-            <Col xs={24} md={12}>
-              <Form.Item name="task_type" label="任务类型">
-                <Select allowClear placeholder="选择类型" options={TASK_TYPE_OPTIONS} />
-              </Form.Item>
-            </Col>
-            {/* [调整 2026-10-05] 项目负责人：不限角色（可派给任意在岗账号），
-                录入时默认选中提交人自己；负责人恒不为空（清空会回到提交人）。 */}
-            <Col xs={24} md={12}>
+            <Col xs={24} md={8}>
               <Form.Item
                 name="owner_user_id"
-                label="项目负责人"
-                extra="默认为提交人自己；可改派给其他在岗账号（不限角色），负责人在「我的任务」中可见该需求"
+                label="负责人"
+                rules={[{ required: true, message: '请选择负责人' }]}
               >
                 <Select
                   showSearch
-                  placeholder="选择项目负责人"
+                  placeholder="选择负责人"
                   optionFilterProp="label"
                   loading={ownerSearching}
                   onSearch={(value) => loadOwnerOptions(value)}
@@ -333,11 +409,8 @@ const TaskForm: React.FC = () => {
                 />
               </Form.Item>
             </Col>
-            <Col xs={24} md={12}>
-              <Form.Item
-                name="member_ids"
-                label="关联账号"
-              >
+            <Col xs={24} md={8}>
+              <Form.Item name="member_ids" label="关联账号">
                 <Select
                   mode="multiple" allowClear showSearch placeholder="选择需要同步查看该需求的账号"
                   optionFilterProp="label"
@@ -348,16 +421,22 @@ const TaskForm: React.FC = () => {
                 />
               </Form.Item>
             </Col>
-            {/* [新增 2026-10-17] 是否需要制作：勾选「需要制作」后展开「制作规格要求」，
-                仅在需要制作时必填（后端兜底校验） */}
+            {/* 第四行：需求类型 + 是否需要制作 */}
+            <Col xs={24} md={12}>
+              <Form.Item name="task_type" label="需求类型">
+                <Select allowClear placeholder="选择需求类型" options={TASK_TYPE_OPTIONS} />
+              </Form.Item>
+            </Col>
             <Col xs={24} md={12}>
               <Form.Item
                 name="need_production"
                 label="是否需要制作"
-                valuePropName="checked"
-                initialValue={false}
+                rules={[{ required: true, message: '请选择是否需要制作' }]}
               >
-                <Switch checkedChildren="需要制作" unCheckedChildren="不需要制作" />
+                <Radio.Group>
+                  <Radio value={true}>需要制作</Radio>
+                  <Radio value={false}>不需要制作</Radio>
+                </Radio.Group>
               </Form.Item>
             </Col>
             {needProduction && (
@@ -371,17 +450,20 @@ const TaskForm: React.FC = () => {
                     rows={3}
                     maxLength={2000}
                     showCount
-                    placeholder="如 材质、尺寸、工艺、安装要求等（供制作方报价与施工）"
+                    placeholder="如材质、尺寸、工艺、安装要求等。"
                   />
                 </Form.Item>
               </Col>
             )}
             <Col span={24}>
               <Form.Item name="requirement" label="需求说明 / 文案内容">
-                <TextArea rows={4} maxLength={2000} showCount placeholder="协作需求、文案要点、尺寸材质要求等" />
+                <TextArea rows={4} maxLength={2000} showCount placeholder="协作需求、文案要点、风格、尺寸要求等" />
               </Form.Item>
             </Col>
-            {/* [新增 2026-10-17] 文案附件（可选）：先收集，需求保存成功后自动逐个上传 */}
+            {/* [新增 2026-10-17] 文案附件（可选）：先收集，需求保存成功后自动逐个上传
+                [调整 2026-11-04] 仅新增时或「排队 / 核对文案」阶段的编辑可上传
+                （后端同口径：进入设计中后文案附件冻结，防止审核前被替换）。 */}
+            {(isEdit ? ['queued', 'copy_check'].includes(taskStatus) : true) && (
             <Col span={24}>
               <Form.Item
                 label="文案附件"
@@ -418,6 +500,7 @@ const TaskForm: React.FC = () => {
                 </Upload>
               </Form.Item>
             </Col>
+            )}
             <Col span={24}>
               <Form.Item name="remark" label="备注">
                 <TextArea rows={2} maxLength={500} showCount />
@@ -430,8 +513,47 @@ const TaskForm: React.FC = () => {
               {isEdit ? '保存' : '提交需求'}
             </Button>
             <Button onClick={() => navigate(-1)}>取消</Button>
+            {/* [新增 2026-11-03] 作废 / 删除：由详情页迁入编辑页 */}
+            {isEdit && canStatus && !isTerminal && (
+              <Button danger icon={<StopOutlined />} onClick={() => setCancelOpen(true)}>
+                作废
+              </Button>
+            )}
+            {isEdit && canDelete && taskStatus !== 'cancelled' && (
+              <Popconfirm
+                title="确认删除该需求？"
+                description="删除后不可恢复：该需求的过程记录、采购/安装明细与已上传附件都会一并删除。若只是想终止需求，建议改用「作废」。"
+                okText="确认删除"
+                cancelText="取消"
+                okButtonProps={{ danger: true }}
+                onConfirm={handleDelete}
+              >
+                <Button danger icon={<DeleteOutlined />}>删除</Button>
+              </Popconfirm>
+            )}
           </Space>
         </Form>
+
+        {/* [新增 2026-11-03] 作废原因弹窗（由详情页迁入） */}
+        <Modal
+          open={cancelOpen}
+          title="作废需求"
+          onCancel={() => { setCancelOpen(false); setCancelReason(''); }}
+          onOk={handleCancel}
+          confirmLoading={cancelling}
+          okText="确认作废"
+          okButtonProps={{ danger: true }}
+          destroyOnHidden
+        >
+          <Input.TextArea
+            rows={3}
+            value={cancelReason}
+            onChange={(e) => setCancelReason(e.target.value)}
+            placeholder="请填写作废原因（必填），如：OA 流程取消"
+            maxLength={500}
+            showCount
+          />
+        </Modal>
         {/* [新增 2026-10-17] 附件大图预览：antd Image 受控模式（自身不渲染，仅承载预览层） */}
         <Image
           style={{ display: 'none' }}
@@ -441,9 +563,6 @@ const TaskForm: React.FC = () => {
             onVisibleChange: (visible) => { if (!visible) closePreview(); },
           }}
         />
-        <Text type="secondary" style={{ fontSize: 11, display: 'block', marginTop: 8 }}>
-          提示：提交后若需求时间距提交时间不足 3 个工作日（或早于提交时间），系统会标记为「十分紧急」并通知品牌部。
-        </Text>
       </Card>
     </PageContainer>
   );

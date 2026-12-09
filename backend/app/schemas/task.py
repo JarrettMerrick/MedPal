@@ -55,9 +55,11 @@ class InstallItemIn(BaseModel):
 
 
 class PurchaseIn(BaseModel):
-    """采购信息（单号 + 负责人 + 明细）"""
+    """采购信息（物资需求单号 + 负责人 + 明细）"""
 
-    purchase_no: str | None = Field(None, max_length=64, description="采购单号")
+    # [调整 2026-11-03] 原「采购单号」改为「物资需求单号」；保留 purchase_no 兼容旧客户端
+    purchase_no: str | None = Field(None, max_length=64, description="采购单号（旧字段，兼容保留）")
+    material_req_no: str | None = Field(None, max_length=64, description="物资需求单号")
     purchase_owner: str | None = Field(None, max_length=64, description="采购负责人（工号）")
     items: list[PurchaseItemIn] = Field(default_factory=list, description="采购明细")
 
@@ -81,13 +83,20 @@ class TaskCreateIn(BaseModel):
     # [调整 2026-10-17] 编号改为可留空：现场存在无 OA 申请的需求，
     # 留空时由 task_service 自动生成 REQ-YYYYMMDD-NNN
     oa_no: str | None = Field(None, max_length=64, description="需求编号（OA 编号；留空自动生成）")
+    # [新增 2026-11-03] 是否无 OA 申请单（true=无OA，false=有OA）
+    has_oa: bool = Field(False, description="是否无 OA 申请单（true=无OA）")
+    # [新增 2026-11-03] 物资需求单号（下单采购时填写）
+    material_req_no: str | None = Field(None, max_length=64, description="物资需求单号")
     title: str = Field(..., max_length=200, description="需求标题")
     requirement: str | None = Field(None, description="需求说明 / 文案内容")
     applicant_user_id: str | None = Field(None, max_length=64, description="申请人账号（工号）")
     # [新增 2026-10-05] 项目负责人：取自「品牌部员工」角色的账号（可空，兼容存量与快速录入）
     owner_user_id: str | None = Field(None, max_length=64, description="项目负责人账号（不限角色，留空默认录入人）")
-    # [新增 2026-10-05] 任务类型：标识 / 平面 / 拍摄 / 宣传（可空）
-    task_type: str | None = Field(None, max_length=20, description="任务类型：signage 标识 / floorplan 平面 / photo 拍摄 / promotion 宣传")
+    # [调整 2026-11-04] 需求类型（原「任务类型」）：标识标牌 / 平面设计 / 视频拍摄 / 文案发表（可空）
+    task_type: str | None = Field(
+        None, max_length=20,
+        description="需求类型：signage 标识标牌 / floorplan 平面设计 / photo 视频拍摄 / promotion 文案发表",
+    )
     # [新增 2026-10-17] 是否需要制作 + 制作规格要求（需要制作时规格必填，服务层校验）
     need_production: bool = Field(False, description="是否需要制作")
     production_spec: str | None = Field(None, max_length=2000, description="制作规格要求（需要制作时填写）")
@@ -105,6 +114,8 @@ class TaskUpdateIn(BaseModel):
     title: str | None = Field(None, max_length=200)
     requirement: str | None = None
     applicant_user_id: str | None = Field(None, max_length=64)
+    # [新增 2026-11-03] 物资需求单号
+    material_req_no: str | None = Field(None, max_length=64, description="物资需求单号")
     # 传空串表示清空负责人；不传表示不修改
     owner_user_id: str | None = Field(None, max_length=64)
     # 传空串表示清空类型；不传表示不修改
@@ -120,6 +131,14 @@ class TaskUpdateIn(BaseModel):
     remark: str | None = None
 
 
+class DesignFileReviewIn(BaseModel):
+    """[新增 2026-11-04] 单个设计文件的审核判定"""
+
+    attachment_id: int = Field(..., description="设计文件附件 ID")
+    result: str = Field(..., max_length=16, description="approved 通过 / rejected 退回")
+    remark: str | None = Field(None, max_length=500, description="退回原因（退回时必填）")
+
+
 class TaskStatusIn(BaseModel):
     """状态流转（可携带采购 / 安装信息一并提交）"""
 
@@ -127,3 +146,12 @@ class TaskStatusIn(BaseModel):
     remark: str | None = Field(None, description="说明（作废 / 回退时必填原因）")
     purchase: PurchaseIn | None = Field(None, description="流转到「已下单采购」时的采购信息")
     install: InstallIn | None = Field(None, description="流转到「已安装完成」时的结算明细")
+    # [新增 2026-11-03] 采购完成时可填写的 PR 单号与供应商
+    pr_no: str | None = Field(None, max_length=64, description="采购 PR 单号（可选）")
+    supplier_name: str | None = Field(None, max_length=200, description="供应商名称（可选）")
+    # [新增 2026-11-04] 「无需审核」显式标记：该场景本就没有审核结论，豁免审核文件必填校验
+    skip_review: bool = Field(False, description="是否「无需审核」跳过审核文件校验")
+    # [新增 2026-11-04] 设计文件逐份判定：必须覆盖全部待审核文件
+    design_file_reviews: list[DesignFileReviewIn] | None = Field(
+        None, description="设计文件审核判定列表（逐份通过/退回）",
+    )

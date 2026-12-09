@@ -226,6 +226,45 @@ def reset_rule(db: Session, code: str) -> bool:
     return True
 
 
+# 系统快照写入人标识：用于区分「升级时固化的默认值」与「管理员手工配置」
+SNAPSHOT_ACTOR = "system:snapshot"
+
+
+def materialize_defaults(db: Session) -> int:
+    """[新增 2026-11-05] 把当前注册表的默认通知配置固化为规则行（仅补缺失）。
+
+    背景：没有规则行时，生效配置每次都取代码里的默认值 —— 只要某次更新调整了
+    默认开关/文案/收件人，线上通知就会跟着变（管理员明明没动过也会变）。
+
+    现在在首次启动（或新增事件后首次启动）时把当时的默认值写进库：
+      - 仅插入**缺失**事件，已有行（无论是管理员改的还是此前固化的）一律不覆盖；
+      - 写入人标记为 `system:snapshot`，设置页据此仍显示为「默认」而非「已自定义」；
+      - 管理员点「恢复默认」会删除该行，下次启动按**当时版本**的默认值重新固化。
+    返回本次新增的行数。
+    """
+    existing = {
+        row[0] for row in db.query(NotificationRule.event_code).all()
+    }
+    created = 0
+    for event in list_events():
+        code = (event.get("code") or "").strip()
+        if not code or code in existing:
+            continue
+        db.add(NotificationRule(
+            event_code=code,
+            enabled=bool(event.get("default_enabled", True)),
+            title_template=event.get("default_title") or None,
+            content_template=event.get("default_content") or None,
+            recipient_mode=RECIPIENT_MODE_DEFAULT,
+            recipient_rules=None,
+            updated_by=SNAPSHOT_ACTOR,
+            updated_at=utc_now(),
+        ))
+        created += 1
+    db.flush()
+    return created
+
+
 # ==================== 收件人规则 ====================
 #
 # 规则结构（存 notification_rules.recipient_rules 的 JSON）：
@@ -619,6 +658,9 @@ def build_settings(db: Session) -> dict:
     for event in list_events():
         cfg = effective_config(db, event["code"])
         rule = get_rule(db, event["code"])
+        # [新增 2026-11-05] 升级时固化的默认值不算「管理员自定义」，
+        # 否则设置页会把每个事件都标成「已修改」，管理员无从判断自己改过哪些。
+        is_snapshot = bool(rule and (rule.updated_by or "") == SNAPSHOT_ACTOR)
         # [新增 2026-09-15] 默认收件人口径需说明「无人可收时的兜底」，否则管理员会以为
         # 「只有一个超管账号」时这类通知注定发不出去
         hint = event["default_recipient_hint"]
@@ -631,10 +673,10 @@ def build_settings(db: Session) -> dict:
             "description": event["description"],
             "default_enabled": event["default_enabled"],
             "enabled": cfg["enabled"],
-            "customized": cfg["customized"],
-            "is_custom_title": cfg["is_custom_title"],
-            "is_custom_content": cfg["is_custom_content"],
-            "is_custom_recipients": cfg["is_custom_recipients"],
+            "customized": cfg["customized"] and not is_snapshot,
+            "is_custom_title": cfg["is_custom_title"] and not is_snapshot,
+            "is_custom_content": cfg["is_custom_content"] and not is_snapshot,
+            "is_custom_recipients": cfg["is_custom_recipients"] and not is_snapshot,
             "default_recipient_hint": hint,
             "actor_fallback": actor_fallback_enabled(event),
             "default_title": event["default_title"],
@@ -648,9 +690,9 @@ def build_settings(db: Session) -> dict:
                 for name, desc in (event.get("variables") or {}).items()
             ],
             "sample": event.get("sample") or {},
-            "updated_by": rule.updated_by if rule else None,
+            "updated_by": None if (rule is None or is_snapshot) else rule.updated_by,
             # [统一时间口径] 带 Z 的 UTC ISO，前端统一转本地时区
-            "updated_at": to_iso_utc(rule.updated_at) if rule else None,
+            "updated_at": None if (rule is None or is_snapshot) else to_iso_utc(rule.updated_at),
         })
     return {
         "events": items,

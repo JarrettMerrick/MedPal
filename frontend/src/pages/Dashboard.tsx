@@ -243,9 +243,9 @@ const Dashboard: React.FC = () => {
 
       {/*
         [新增 2026-09-30] 协作需求卡片：
-        - 「我的任务」：按排期顺序展示前 5 条（排期位置 / 状态 / 紧急度 / 需求时间），
+        - 「我的需求」：按排期顺序展示前 5 条（排期位置 / 状态 / 紧急度 / 需求时间），
           点击进入任务详情；预计完成日期标注「系统估算」，实际以采购与安装进度为准；
-        - 「任务概览」：仅品牌部（拥有任一任务管理权限）可见的计数卡片。
+        - 「需求概览」：仅品牌部（拥有任一任务管理权限）可见的计数卡片。
         与左侧菜单同口径：单位级开关启用 + 拥有 task.view 权限才渲染。
       */}
       {isEnabled('tasks') && hasPermission(user, PERM_TASK_VIEW) && (
@@ -254,13 +254,13 @@ const Dashboard: React.FC = () => {
               概览只有 6 个计数，窄栏（8/24）内改为 2 列 × 3 行，避免数字被挤换行。 */}
           <Col xs={24} lg={taskOverview ? 16 : 24} style={{ display: 'flex' }}>
             <Card
-              title="我的任务"
+              title="我的需求"
               style={{ flex: 1 }}
               loading={taskLoading}
-              extra={<Button type="link" size="small" onClick={() => navigate('/tasks')}>全部任务</Button>}
+              extra={<Button type="link" size="small" onClick={() => navigate('/tasks')}>全部需求</Button>}
             >
               {taskMine.length === 0 ? (
-                <Text type="secondary">暂无与我关联的任务</Text>
+                <Text type="secondary">暂无与我关联的需求</Text>
               ) : (
                 <Flex vertical gap={2}>
                   {taskMine.map((item) => (
@@ -329,7 +329,7 @@ const Dashboard: React.FC = () => {
           {taskOverview && (
             <Col xs={24} lg={8} style={{ display: 'flex' }}>
               <Card
-                title="任务概览"
+                title="需求概览"
                 style={{ flex: 1 }}
                 extra={<Button type="link" size="small" onClick={() => navigate('/tasks/report')}>月度汇总</Button>}
               >

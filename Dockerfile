@@ -1,7 +1,7 @@
 # ============================================================================
 # MedPal 医院宣传信息管理系统 —— 单镜像构建（前端构建 + 后端运行）
 # ----------------------------------------------------------------------------
-# 构建：docker build -t medpal:1.4.3 .
+# 构建：docker build -t medpal:1.6.0-portal .
 # 运行：见 README「Docker 部署」（必须注入 SECRET_KEY，并挂载 /app/data）
 #
 # 镜像内布局：
@@ -17,7 +17,7 @@
 #     --build-arg NPM_REGISTRY=https://registry.npmmirror.com \
 #     --build-arg PIP_INDEX_URL=https://pypi.tuna.tsinghua.edu.cn/simple \
 #     --build-arg APT_MIRROR=mirrors.tuna.tsinghua.edu.cn \
-#     -t medpal:1.4.3 .
+#     -t medpal:1.6.0-portal .
 # ============================================================================
 
 # 可覆盖的镜像源（默认官方源，海外构建不受影响）
@@ -80,6 +80,19 @@ COPY --from=frontend-builder /build/frontend/dist ./frontend/dist
 # 数据目录（数据库 / 上传附件 / 备份 / 日志）；
 # 运行时必须挂载卷，否则删除容器即丢数据 —— docker-compose 已挂载 ./data → /app/data
 RUN mkdir -p /app/data
+
+# [安全修复 2026-11-30] 以非 root 用户运行容器进程。
+# 原镜像无 USER 指令，进程以 root 运行：一旦应用层被 RCE，攻击者直接拿到容器内 root，
+# 而 /app/data 下就是全院员工个人信息与数据库文件。
+# 固定 UID/GID 为 1000，便于挂载目录授权（见下方说明）。
+RUN groupadd -g 1000 medpal \
+    && useradd -u 1000 -g 1000 -d /app -s /usr/sbin/nologin medpal \
+    && chown -R medpal:medpal /app
+
+# ⚠ 升级提示：宿主机的 ./data 目录属主必须是 UID 1000，否则 SQLite 无法写入
+#   （表现为启动即报 disk I/O error / permission denied）。首次升级执行一次：
+#       sudo chown -R 1000:1000 ./data
+USER medpal
 
 EXPOSE 5000
 

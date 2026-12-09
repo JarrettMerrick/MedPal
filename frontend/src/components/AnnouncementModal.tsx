@@ -11,10 +11,14 @@
  *   - 支持勾选「下次不再显示」，随确认一起提交。
  * 历史查阅模式（requireComplete=false）：
  *   - 可关闭，按钮始终可点；点击后记录已读并关闭。
+ *
+ * [调整 2026-11-30] 历史公告页改用右侧抽屉（asDrawer=true）：
+ *   - 原 Modal 宽度 680、正文区限高 55vh，长公告显示不全；
+ *   - 抽屉宽度取 760（与文件详情抽屉一致），正文不再限高，交由抽屉 body 滚动。
  */
 
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { App, Button, Checkbox, Flex, Modal, Space, Typography } from 'antd';
+import { App, Button, Checkbox, Drawer, Flex, Modal, Space, Typography } from 'antd';
 
 import RichTextContent from './RichTextContent';
 import { markAnnouncementRead } from '../api/announcements';
@@ -25,12 +29,17 @@ import { getErrorMessage } from '../utils/format';
 const { Text } = Typography;
 
 const COUNTDOWN_SECONDS = 5;
+// [调整 2026-11-30] 抽屉宽度 760 → 960：与详情页阅读宽度（PageContainer maxWidth=960）一致，
+// 长公告与富文本表格/图片显示更舒展
+const DRAWER_WIDTH = 960;
 
 interface AnnouncementModalProps {
   open: boolean;
   announcement: AnnouncementItem | null;
   /** true = 登录弹窗（5 秒 + 滚动到底 + 不可关闭） */
   requireComplete?: boolean;
+  /** true = 右侧抽屉展示（历史公告查阅）；false = 居中弹窗（登录强制阅读） */
+  asDrawer?: boolean;
   /** 确认阅读后回调（mute = 勾选了「下次不再显示」） */
   onConfirmed?: (mute: boolean) => void;
   /** 历史模式下的关闭 */
@@ -41,6 +50,7 @@ const AnnouncementModal: React.FC<AnnouncementModalProps> = ({
   open,
   announcement,
   requireComplete = false,
+  asDrawer = false,
   onConfirmed,
   onClose,
 }) => {
@@ -109,6 +119,65 @@ const AnnouncementModal: React.FC<AnnouncementModalProps> = ({
     }
   };
 
+  const panelContent = announcement && (
+    <>
+      <Text type="secondary" style={{ fontSize: 12 }}>
+        发布时间：{formatDateTime(announcement.published_at)}
+      </Text>
+      <div
+        ref={scrollRef}
+        onScroll={checkBottom}
+        // [调整 2026-11-30] 抽屉模式不再限高/内滚，正文完整撑开，由抽屉 body 滚动
+        style={asDrawer
+          ? { marginTop: 12 }
+          : {
+            marginTop: 12,
+            maxHeight: '55vh',
+            overflowY: 'auto',
+            border: '1px solid var(--line-soft)',
+            borderRadius: 8,
+            padding: '12px 16px',
+          }}
+      >
+        <RichTextContent html={announcement.content || ''} />
+      </div>
+    </>
+  );
+
+  const panelFooter = (
+    <Flex justify="space-between" align="center" gap={12} wrap>
+      <Checkbox checked={mute} onChange={(e) => setMute(e.target.checked)}>
+        下次不再显示
+      </Checkbox>
+      <Space size={12}>
+        {hint && <Text type="secondary" style={{ fontSize: 12 }}>{hint}</Text>}
+        <Button type="primary" disabled={!canConfirm} loading={submitting} onClick={handleConfirm}>
+          我已阅读
+        </Button>
+      </Space>
+    </Flex>
+  );
+
+  // 历史公告查阅：右侧抽屉，宽度 960（与详情页阅读宽度一致），长公告不再被截断
+  if (asDrawer) {
+    return (
+      <Drawer
+        open={open}
+        title={announcement?.title || '历史公告'}
+        placement="right"
+        width={DRAWER_WIDTH}
+        closable={!requireComplete}
+        maskClosable={!requireComplete}
+        keyboard={!requireComplete}
+        onClose={requireComplete ? undefined : onClose}
+        destroyOnHidden
+        footer={panelFooter}
+      >
+        {panelContent}
+      </Drawer>
+    );
+  }
+
   return (
     <Modal
       open={open}
@@ -120,41 +189,9 @@ const AnnouncementModal: React.FC<AnnouncementModalProps> = ({
       keyboard={!requireComplete}
       onCancel={requireComplete ? undefined : onClose}
       destroyOnHidden
-      footer={(
-        <Flex justify="space-between" align="center" gap={12} wrap>
-          <Checkbox checked={mute} onChange={(e) => setMute(e.target.checked)}>
-            下次不再显示
-          </Checkbox>
-          <Space size={12}>
-            {hint && <Text type="secondary" style={{ fontSize: 12 }}>{hint}</Text>}
-            <Button type="primary" disabled={!canConfirm} loading={submitting} onClick={handleConfirm}>
-              我已阅读
-            </Button>
-          </Space>
-        </Flex>
-      )}
+      footer={panelFooter}
     >
-      {announcement && (
-        <>
-          <Text type="secondary" style={{ fontSize: 12 }}>
-            发布时间：{formatDateTime(announcement.published_at)}
-          </Text>
-          <div
-            ref={scrollRef}
-            onScroll={checkBottom}
-            style={{
-              marginTop: 12,
-              maxHeight: '55vh',
-              overflowY: 'auto',
-              border: '1px solid var(--line-soft)',
-              borderRadius: 8,
-              padding: '12px 16px',
-            }}
-          >
-            <RichTextContent html={announcement.content || ''} />
-          </div>
-        </>
-      )}
+      {panelContent}
     </Modal>
   );
 };

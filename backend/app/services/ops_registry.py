@@ -308,6 +308,16 @@ JOBS: list[dict] = [
         "func": "notify_resigned_accounts",
         "effect": "提醒超管清理离职人员账号",
     },
+    {
+        "id": "clean_rejected_design_files",
+        "name": "退回设计文件保留期治理",
+        "category": "business",
+        "description": "被退回的设计文件保留 90 天后自动降质（PDF 转首页图片、图片压缩，均 ≤1MB）；满 365 天删除文件与附件记录，仅保留设计文件审核历史。",
+        "default_schedule": {"mode": "daily", "time": "04:10"},
+        "module": "app.services.task_file_retention",
+        "func": "run_rejected_design_file_cleanup",
+        "effect": "压缩/清理超期的被退回设计文件",
+    },
 ]
 
 _JOB_INDEX = {job["id"]: job for job in JOBS}

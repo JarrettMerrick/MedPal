@@ -19,7 +19,9 @@ from sqlalchemy.orm import Session
 from app.database import get_db
 from app.dependencies import PERM_SYSTEM_CONFIG, get_current_user, has_permission
 from app.models.user import User
-from app.services.system_config_service import FEATURE_CONFIG_KEYS, get_feature_flags
+from app.services.system_config_service import (
+    FEATURE_CONFIG_KEYS, get_feature_flags, is_feature_default_enabled,
+)
 
 router = APIRouter(tags=["功能开关"])
 
@@ -116,18 +118,7 @@ FEATURE_META = [
             "重新开启即可继续查看。"
         ),
     },
-    {
-        # [新增 2026-11-02] MFRP服务：采集包导入 + 外网同步合并为一个开关
-        "key": "mfrp",
-        "config_key": FEATURE_CONFIG_KEYS["mfrp"],
-        "label": "MFRP服务",
-        "applies_to": "左侧菜单「系统 → MFRP服务」（采集包导入 / 外网同步）",
-        "description": (
-            "MFRP服务：外网 H5 采集包导入、外网协作站基线/回传同步与账号映射。"
-            "关闭后：菜单入口隐藏，采集包导入与外网同步接口返回 403；"
-            "已导入数据与外网账号不会删除，重新开启即可继续使用。"
-        ),
-    },
+    # [移除 2026-11-30] MFRP服务开关：外网协作站同步与采集包导入已整体下线。
 ]
 
 
@@ -156,7 +147,8 @@ def get_feature_settings(
         # 角色级门禁：所有功能开关共用的同一个权限点（供设置页提示管理员前往「角色管理」授权）
         "permission": FEATURE_ACCESS_PERMISSION,
         "features": [
-            {**item, "enabled": flags.get(item["key"], True)}
+            # [调整 2026-11-30] 兜底取该功能的默认值，而不是一律视为启用
+            {**item, "enabled": flags.get(item["key"], is_feature_default_enabled(item["key"]))}
             for item in FEATURE_META
         ]
     }

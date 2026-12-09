@@ -39,12 +39,32 @@ INSPECTION_RESULT_LABELS = {
 }
 
 
-def _notify_inspection(db: Session, current_user: User, s, rec) -> None:
-    """[新增 2026-09-15] 巡检提交站内信（事件：signage.inspection_submitted，失败静默）"""
+def _notify_inspection(db: Session, current_user: User, s, rec, previous_status: str | None = None) -> None:
+    """[新增 2026-09-15] 巡检提交站内信（事件：signage.inspection_submitted，失败静默）
+
+    [调整 2026-11-04] 按现场要求收敛通知条件，避免日常巡检刷屏：
+      ① 结果与巡检前状态一致 → 不通知（"结果未发生改变则不通知"）；
+      ② 结果正常 → 不通知（"只通知异常"）。
+    即：只有「状态确实变了」且「新状态属于异常」时才提醒管理方。
+    注意：巡检记录与审计留痕照常写入，只是不推送站内信。
+    """
     try:
+        # ① 结果未变化：本次巡检未带来任何新信息，不打扰管理方
+        if previous_status is not None and rec.result == previous_status:
+            logger.debug(
+                "[inspection] 结果未变化，跳过通知 signage=%s result=%s", s.code, rec.result,
+            )
+            return
+        # ② 结果正常：恢复正常属于预期状态，无需告警（异常恢复可人工查看巡检记录）
+        if rec.result == "normal":
+            logger.debug("[inspection] 结果正常，跳过通知 signage=%s", s.code)
+            return
+
         inspector_name = getattr(current_user, "name", None) or current_user.employee_id
         result_label = INSPECTION_RESULT_LABELS.get(rec.result, rec.result)
-        summary = f"巡检结果: {result_label}"
+        before_label = INSPECTION_RESULT_LABELS.get(previous_status or "", previous_status or "-")
+        # 带上"由 X 变为 Y"，让管理方一眼看出这确实是一次状态变化
+        summary = f"巡检结果: {before_label} → {result_label}"
         if rec.notes:
             summary += f"（备注: {str(rec.notes)[:50]}）"
         if rec.photo:
@@ -52,7 +72,7 @@ def _notify_inspection(db: Session, current_user: User, s, rec) -> None:
         dept_name = getattr(getattr(s, "department", None), "name", None)
         notify_super_admins(
             db,
-            title=f"标识巡检提交：{s.code}",
+            title=f"标识巡检异常：{s.code}",
             content=f"{inspector_name} 提交了标识 {s.code}「{s.name}」的巡检记录：{summary}",
             related_type="signage",
             related_id=s.id,
@@ -148,6 +168,9 @@ def create_inspection(
                 "warning": True,
                 "message": f"此标识归属于{dept_name}管理，非您本次所需巡检标识，若确为您所在区域标识，请联系管理员修正。",
             }
+    # [新增 2026-11-04] 记录巡检前的标识状态：用于判断"结果是否发生变化"，
+    # 只有「结果变了」且「新结果是异常」才需要通知管理方。
+    previous_status = s.status
     rec = signage_service.create_inspection(db, s.id, data.result, current_user.employee_id, data.notes, data.photo)
     db.commit()
     # [新增 2026-09-09] 巡检提交审计留痕（归集到系统日志）
@@ -164,7 +187,8 @@ def create_inspection(
             "旁路操作失败（已忽略，不影响主流程）", exc_info=True
         )
     # [新增 2026-09-15] 补发站内信（事件：signage.inspection_submitted）
-    _notify_inspection(db, current_user, s, rec)
+    # [调整 2026-11-04] 传入巡检前状态：结果未变化或结果正常时不发通知
+    _notify_inspection(db, current_user, s, rec, previous_status)
     return {
         "ok": True,
         "id": rec.id,

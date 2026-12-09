@@ -1430,7 +1430,11 @@ async def import_regulations(
             version=version,
             content=content,
             created_by=editor,
+            # [新增 2026-11-05] 记创建人工号；批量导入无「制度来源」列，
+            # 由具有数据导入权限的管理员整批导入，直接视为已发布（不进入来源人审核）
+            creator_id=current_user.employee_id,
             updated_by=editor,
+            review_status="approved",
         )
         db.add(reg)
         db.flush()

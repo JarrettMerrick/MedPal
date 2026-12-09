@@ -2,7 +2,7 @@
 // Licensed under the MIT License. See LICENSE file for details.
 
 import React, { Suspense, lazy } from 'react';
-import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
+import { BrowserRouter, Routes, Route } from 'react-router-dom';
 import { Spin } from 'antd';
 import { AuthProvider } from './contexts/AuthContext';
 import { BrandingProvider } from './contexts/BrandingContext';
@@ -18,6 +18,8 @@ import ProtectedRoute from './components/ProtectedRoute';
 import RoleGuard from './components/RoleGuard';
 // [新增 2026-11-03] 渲染期异常边界：页面崩溃时不再整页白屏（RCT-09）
 import ErrorBoundary from './components/ErrorBoundary';
+// [新增 2026-11-04] 全局上传进度弹窗：所有附件上传的统一进度展示入口
+import { UploadProgressProvider } from './contexts/UploadProgressContext';
 // [新增 2026-09-17] 功能开关路由守卫：单位级开关关闭后拦截页面直达（与左侧菜单同口径）
 import FeatureRouteGuard from './components/FeatureRouteGuard';
 import {
@@ -38,7 +40,10 @@ import {
   PERM_DEPT_EDIT,
   PERM_REGULATION_CREATE,
   PERM_REGULATION_EDIT,
-  // [新增 2026-09-18] 标识总览独立权限（默认仅科室管理员/超管）
+  // [新增 2026-11-05] 制度审核：能够查看制度的账号都可能是制度来源人
+  PERM_REGULATION_VIEW,
+  // [新增 2026-09-18] 标识总览独立权限
+  // [调整 2026-11-05] 默认仅品牌部员工与超级管理员
   PERM_SIGNAGE_OVERVIEW,
   PERM_SIGNAGE_CREATE,
   PERM_SIGNAGE_EDIT,
@@ -62,6 +67,8 @@ import {
   PERM_SYSTEM_BACKUP,
   // [新增 2026-09-30] 协作需求排期（查看默认全员；录入/编辑需对应权限）
   PERM_TASK_VIEW,
+  // [新增 2026-11-05] 查看全部任务（月度汇总等「看全部」的能力按此门禁）
+  PERM_TASK_VIEW_ALL,
   PERM_TASK_CREATE,
   PERM_TASK_EDIT,
 } from './utils/permissions';
@@ -94,8 +101,6 @@ const DepartmentForm = lazy(() => import('./pages/departments/DepartmentForm'));
 const DepartmentDetail = lazy(() => import('./pages/departments/DepartmentDetail'));
 const UserManage = lazy(() => import('./pages/users/UserManage'));
 const DataManage = lazy(() => import('./pages/data/DataManage'));
-// [新增 2026-11-02] MFRP服务：采集包导入 + 外网同步
-const MfrpService = lazy(() => import('./pages/mfrp/MfrpService'));
 const StaffRestArea = lazy(() => import('./pages/staff/StaffRestArea'));
 // [新增 2026-09-11] 站内信（统一消息中心）
 const Messages = lazy(() => import('./pages/messages/Messages'));
@@ -141,6 +146,8 @@ const CampusManagement = lazy(() => import('./pages/campus/CampusManagement'));
 // [修复 2026-09-04] 导入标识分类设置和供应商设置页面
 const SignageCategorySettings = lazy(() => import('./pages/signages/SignageCategorySettings'));
 const SupplierSettings = lazy(() => import('./pages/signages/SupplierSettings'));
+// [新增 2026-11-30] 404 页面：未知路径不再静默重定向工作台
+const NotFound = lazy(() => import('./pages/NotFound'));
 
 /**
  * [优化 2026-10-17] 页面 chunk 加载占位。
@@ -167,6 +174,8 @@ const App: React.FC = () => {
           <MessageUnreadProvider>
           {/* [新增 2026-10-20] 标识维修待处理数量：菜单红点，维修操作后可通过 refresh 立即刷新 */}
           <SignageRepairBadgeProvider>
+          {/* [新增 2026-11-04] 上传进度弹窗：包裹全部路由，任何页面的附件上传共用同一个进度弹窗 */}
+          <UploadProgressProvider>
           {/* [新增 2026-11-03] 整站兜底：登录页 / 布局本身崩溃时给出可操作页面而非白屏 */}
           <ErrorBoundary title="系统出错了">
           <Routes>
@@ -258,15 +267,6 @@ const App: React.FC = () => {
                         </RoleGuard>
                       }
                     />
-                    {/* [新增 2026-11-02] MFRP服务：采集包导入或外网同步任一权限即可进入 */}
-                    <Route
-                      path="/mfrp"
-                      element={
-                        <RoleGuard permissions={[PERM_DATA_EXPORT, PERM_DATA_IMPORT]}>
-                          <MfrpService />
-                        </RoleGuard>
-                      }
-                    />
                     <Route
                       path="/staff-rest-area"
                       element={
@@ -333,11 +333,13 @@ const App: React.FC = () => {
                       }
                     />
                     {/* [调整 2026-09-11] 信息审核：账号注册审核（user.approve）+
-                        信息变更审核（staff.approve），具备任一权限即可进入（页内按权限显示 Tab） */}
+                        信息变更审核（staff.approve），具备任一权限即可进入（页内按权限显示 Tab）
+                        [调整 2026-11-05] 新增制度审核：制度来源人可能没有其它审核权限，
+                        因此「能查看制度」（regulation.view）也可进入（页内仍按身份过滤数据） */}
                     <Route
                       path="/registration-review"
                       element={
-                        <RoleGuard permissions={[PERM_USER_APPROVE, PERM_STAFF_APPROVE]}>
+                        <RoleGuard permissions={[PERM_USER_APPROVE, PERM_STAFF_APPROVE, PERM_REGULATION_VIEW]}>
                           <RegistrationReview />
                         </RoleGuard>
                       }
@@ -424,7 +426,8 @@ const App: React.FC = () => {
                     <Route
                       path="/tasks/report"
                       element={
-                        <RoleGuard permissions={[PERM_TASK_VIEW]}>
+                        // [调整 2026-11-05] 月度汇总展示全院数据，仅「查看全部任务」权限可进
+                        <RoleGuard permissions={[PERM_TASK_VIEW_ALL]}>
                           <TaskReport />
                         </RoleGuard>
                       }
@@ -437,7 +440,10 @@ const App: React.FC = () => {
                         </RoleGuard>
                       }
                     />
-                    <Route path="*" element={<Navigate to="/dashboard" replace />} />
+                    {/* [调整 2026-11-30] 未知路径改为显式 404 提示。
+                        原实现静默重定向 /dashboard，用户手输错地址看不到任何反馈，
+                        也无法区分"路径写错"与"页面被功能开关关闭"。 */}
+                    <Route path="*" element={<NotFound />} />
                   </Routes>
                   </ErrorBoundary>
                   </Suspense>
@@ -448,6 +454,7 @@ const App: React.FC = () => {
           />
           </Routes>
           </ErrorBoundary>
+          </UploadProgressProvider>
           </SignageRepairBadgeProvider>
           </MessageUnreadProvider>
           </ReviewBadgeProvider>

@@ -5,12 +5,31 @@
 
 import json
 import logging
+import os
+
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
 from app.models.role import Role, Permission
 
 logger = logging.getLogger("role_initializer")
+
+# [新增 2026-11-05] 预设角色默认口径的「存量对齐」开关（**默认关闭**）。
+#
+# 背景：线上角色权限以「角色管理」里的现场配置为准。此前的 1.12 / 2.6 段会在
+# 每次启动时把「未被人工改动过」的预设角色对齐到代码里的最新默认口径 ——
+# 一旦某次更新调整了默认权限清单，线上角色就会在重启后悄悄变化。
+#
+# 现在的规则：
+#   - 新建角色 → 按默认口径授予一次（照旧）；
+#   - 新增权限点 → 仅在该权限点**首次创建**时按历史口径补授（属"更新需要"，照旧）；
+#   - 已有角色的权限集合 → **重启不再改动**。
+#
+# 确需随某次更新同步默认口径时，显式设置环境变量 MEDPAL_SYNC_ROLE_DEFAULTS=1
+# 启动一次，完成对齐后移除该变量（对齐结果会写 perm_snapshot，重复执行无副作用）。
+SYNC_ROLE_DEFAULTS = os.environ.get(
+    "MEDPAL_SYNC_ROLE_DEFAULTS", "",
+).strip().lower() in ("1", "true", "yes", "on")
 
 
 def _ensure_role_snapshot_column(db: Session) -> None:
@@ -79,10 +98,14 @@ _BRAND_STAFF_PERMS = (
     # 站内信：全部
     "message.view", "message.send", "message.broadcast",
     # 文件库：全部
-    "file.view", "file.upload", "file.edit", "file.delete",
+    # [新增 2026-11-04] file.view_all：品牌部需要查阅全部设计文件（未授予者只能看本人上传的
+    # 与被制度/宣传物料引用的文件）
+    "file.view", "file.view_all", "file.upload", "file.edit", "file.delete",
     # 协作需求：需求推进（录入/编辑/状态/金额）；采购与安装单据填写归「采购职能」，
     # [调整 2026-11-02] 移出 task.purchase / task.install，避免品牌部与采购职能互相包含
     "task.view", "task.create", "task.edit", "task.status",
+    # [新增 2026-11-05] 品牌部默认可见全部协作需求（「查看全部任务」权限点）
+    "task.view_all",
     "task.view_amount",
     # [新增 2026-10-21] 宣传物料：品牌部既是主要维护方，也需下载过期物料原图
     "promo.view", "promo.manage",
@@ -130,7 +153,8 @@ _DEPT_MANAGER_PERMS_V2 = (
     "staff.view", "staff.create", "staff.edit", "staff.approve",
     "department.view", "department.edit",
     "regulation.view",
-    "signage.view", "signage.inspection", "signage.overview",
+    # [调整 2026-11-05] 标识总览仅品牌部员工与超级管理员可见，科室管理员不再默认拥有
+    "signage.view", "signage.inspection",
     "user.approve",
     "message.view",
     "task.view", "task.create",
@@ -476,8 +500,10 @@ def init_default_roles(db: Session):
         ("signage.inspection", "标识巡检", "signage_workspace", "提交巡检结果与现场照片"),
         ("signage.export", "标识导入导出", "signage_workspace", "导出标识台账/附件压缩包，批量导入标识"),
         ("signage.repair", "查看维修记录", "signage_workspace", "查看全部标识维修记录并按条件导出"),
-        # [新增 2026-09-18] 标识总览：默认仅科室管理员与超级管理员拥有（普通员工不含）
-        ("signage.overview", "标识总览", "signage_workspace", "查看标识总览的统计看板（KPI、分布图、趋势与最近动态）"),
+        # [新增 2026-09-18] 标识总览：独立权限点
+        # [调整 2026-11-05] 默认仅品牌部员工与超级管理员拥有（科室管理员 / 普通员工不含）
+        ("signage.overview", "标识总览", "signage_workspace",
+         "查看标识总览的统计看板（KPI、分布图、趋势与最近动态）；默认仅品牌部员工与超级管理员拥有"),
         # 标识设置（settings）
         ("signage.floorplan", "平面设置", "signage_settings", "管理平面图底图（新增/删除/上传图片）"),
         ("signage.campus", "院区管理", "signage_settings", "维护院区/楼栋/楼层/区域数据"),
@@ -488,6 +514,8 @@ def init_default_roles(db: Session):
         ("file.upload", "上传文件", "file_library", "向文件库上传设计文件"),
         ("file.edit", "编辑文件", "file_library", "重命名、改分类、打标签、标记标准设计文件，并维护分类与标签"),
         ("file.delete", "删除文件", "file_library", "删除文件（含批量、回收站恢复与彻底删除）"),
+        # [新增 2026-11-04] 文件可见范围：未授予时仅能看自己上传的与被制度/宣传物料引用的文件
+        ("file.view_all", "查看全部文件", "file_library", "可浏览文件库全部文件；未授予时仅能看到本人上传的及被制度、宣传物料引用的文件"),
         # 用户管理
         ("user.view", "查看用户", "user", "查看用户列表"),
         ("user.create", "新增用户", "user", "新增用户账号"),
@@ -534,7 +562,11 @@ def init_default_roles(db: Session):
         # 默认仅超级管理员拥有；task.view 对预设角色直接授予（默认全员口径），
         # 存量库中的其他角色由 1.11 段一次性补授。
         ("task.view", "查看任务", "task",
-         "查看任务列表与详情；职员仅可见与本人关联的任务（申请人/相关人），品牌部可查看全部"),
+         "进入「协作需求」模块并查看与本人相关的任务（申请人/负责人/关联人）"),
+        # [新增 2026-11-05] 查看全部任务：勾选后可见全部协作需求；未勾选只看与本人相关的。
+        # 默认仅品牌部员工与超级管理员拥有（其他角色可在角色管理中按需授予）。
+        ("task.view_all", "查看全部任务", "task",
+         "勾选后可查看全部协作需求；未勾选时只能查看与本人相关的需求（本人申请 / 本人负责 / 被列为关联人）"),
         ("task.create", "录入任务", "task", "录入 OA 协作需求并指定关联账号"),
         ("task.edit", "编辑任务", "task", "修改需求标题、需求说明、需求时间、关联人与制作规格要求"),
         ("task.status", "更新任务状态", "task", "推进/跳步/回退任务状态，作废与恢复任务"),
@@ -658,6 +690,42 @@ def init_default_roles(db: Session):
     sync_valid_role_names(db)
 
 
+def _enforce_signage_overview_brand_only(db: Session) -> None:
+    """[新增 2026-11-05] 一次性收回非品牌部/超管的「标识总览」权限。
+
+    需求：标识总览仅品牌部员工与超级管理员可见。存量库里科室管理员默认拥有该权限，
+    需要一次性收回；用 system_configs 标记保证**只执行一次** —— 之后管理员在角色管理中
+    重新授予的角色，不会被重启再次收回。
+    """
+    from app.models.system_config import SystemConfig
+
+    marker_key = "migration.signage_overview_brand_only"
+    if db.query(SystemConfig).filter(SystemConfig.config_key == marker_key).first():
+        return
+
+    permission = db.query(Permission).filter(Permission.name == "signage.overview").first()
+    removed = 0
+    if permission is not None:
+        allowed = {"brand_staff", "admin_manager"}
+        for role in db.query(Role).all():
+            if role.name in allowed:
+                continue
+            if permission in role.permissions:
+                role.permissions.remove(permission)
+                removed += 1
+
+    db.add(SystemConfig(
+        config_key=marker_key,
+        config_value="1",
+        description="一次性迁移：标识总览权限收敛为品牌部员工与超级管理员",
+        updated_by="system",
+    ))
+    db.flush()
+    logger.info(
+        "标识总览权限已收敛为品牌部员工/超级管理员（收回 %d 个角色的授权）", removed,
+    )
+
+
 def _add_new_permissions(db: Session):
     """增量添加新增的权限和字段到已有数据库（兼容升级）"""
     # [新增 2026-11-03] 角色默认口径快照列（存量库补列）
@@ -732,7 +800,10 @@ def _add_new_permissions(db: Session):
         ("signage.export", "标识导入导出", "signage_workspace", "导出标识台账/附件压缩包，批量导入标识"),
         ("signage.repair", "查看维修记录", "signage_workspace", "查看全部标识维修记录并按条件导出"),
         # [新增 2026-09-18] 标识总览（存量库增量补齐）；存量角色授权回填见下方 1.6 段
-        ("signage.overview", "标识总览", "signage_workspace", "查看标识总览的统计看板（KPI、分布图、趋势与最近动态）"),
+        # [调整 2026-11-05] 默认仅品牌部员工与超级管理员；存量库中其他角色的该权限
+        # 由 _enforce_signage_overview_brand_only 一次性收回（见函数说明）。
+        ("signage.overview", "标识总览", "signage_workspace",
+         "查看标识总览的统计看板（KPI、分布图、趋势与最近动态）；默认仅品牌部员工与超级管理员拥有"),
         ("signage.floorplan", "平面设置", "signage_settings", "管理平面图底图（新增/删除/上传图片）"),
         ("signage.campus", "院区管理", "signage_settings", "维护院区/楼栋/楼层/区域数据"),
         ("signage.category", "标识分类设置", "signage_settings", "维护标识分类（名称/编码/颜色/形状/巡检周期）"),
@@ -742,6 +813,8 @@ def _add_new_permissions(db: Session):
         ("file.upload", "上传文件", "file_library", "向文件库上传设计文件"),
         ("file.edit", "编辑文件", "file_library", "重命名、改分类、打标签、标记标准设计文件，并维护分类与标签"),
         ("file.delete", "删除文件", "file_library", "删除文件（含批量、回收站恢复与彻底删除）"),
+        # [新增 2026-11-04] 文件可见范围细分（存量库增量补齐）
+        ("file.view_all", "查看全部文件", "file_library", "可浏览文件库全部文件；未授予时仅能看到本人上传的及被制度、宣传物料引用的文件"),
         # 用户管理（如有缺失）
         ("user.view", "查看用户", "user", "查看用户列表"),
         ("user.create", "新增用户", "user", "新增用户账号"),
@@ -762,7 +835,11 @@ def _add_new_permissions(db: Session):
         # 默认仅超级管理员拥有（下方第 2 段自动补齐）；task.view 由 1.11 段一次性
         # 补授给所有存量角色，以满足「查看任务默认全员赋予」。
         ("task.view", "查看任务", "task",
-         "查看任务列表与详情；职员仅可见与本人关联的任务（申请人/相关人），品牌部可查看全部"),
+         "进入「协作需求」模块并查看与本人相关的任务（申请人/负责人/关联人）"),
+        # [新增 2026-11-05] 查看全部任务（存量库增量补齐）；默认仅品牌部员工与超管，
+        # 首次创建时由 1.14e 段授予品牌部员工角色，超管由「补齐全部权限」获得。
+        ("task.view_all", "查看全部任务", "task",
+         "勾选后可查看全部协作需求；未勾选时只能查看与本人相关的需求（本人申请 / 本人负责 / 被列为关联人）"),
         ("task.create", "录入任务", "task", "录入 OA 协作需求并指定关联账号"),
         ("task.edit", "编辑任务", "task", "修改需求标题、需求说明、需求时间、关联人与制作规格要求"),
         ("task.status", "更新任务状态", "task", "推进/跳步/回退任务状态，作废与恢复任务"),
@@ -840,6 +917,34 @@ def _add_new_permissions(db: Session):
         if promo_manage_perm is not None and brand_role is not None:
             if _grant_perm_to_role(db, brand_role, promo_manage_perm):
                 logger.info("已将宣传物料维护权限授予品牌部员工角色: promo.manage")
+
+    # 1.14d [新增 2026-11-04] 「查看全部文件」权限首次创建时默认授予品牌部员工
+    #  - 新库：品牌部角色创建时由 _BRAND_STAFF_PERMS 直接授予；
+    #  - 存量库：角色已存在，这里在权限点首次出现时补授一次；
+    #  - 只在 new_perm_names 命中时执行，管理员后续回收后不会被重启再次授予。
+    #  - 科室管理员 / 普通员工 / 采购职能**不**默认授予，保持"只看与自己相关的文件"。
+    if "file.view_all" in new_perm_names:
+        view_all_perm = perm_map.get("file.view_all") or (
+            db.query(Permission).filter(Permission.name == "file.view_all").first()
+        )
+        brand_role = db.query(Role).filter(Role.name == "brand_staff").first()
+        if view_all_perm is not None and brand_role is not None:
+            if _grant_perm_to_role(db, brand_role, view_all_perm):
+                logger.info("已将「查看全部文件」权限默认授予品牌部员工角色: file.view_all")
+
+    # 1.14e [新增 2026-11-05] 「查看全部任务」权限首次创建时授予品牌部员工
+    #  - 新库：品牌部角色创建时由 _BRAND_STAFF_PERMS 直接授予；
+    #  - 存量库：角色已存在，这里在权限点首次出现时补授一次；超管由「补齐全部权限」获得；
+    #  - 其他角色（含科室管理员 / 采购 / 普通员工）**不**默认授予，保持"只看与自己相关的需求"；
+    #  - 仅在 new_perm_names 命中时执行，管理员后续回收后不会被重启再次授予。
+    if "task.view_all" in new_perm_names:
+        task_view_all_perm = perm_map.get("task.view_all") or (
+            db.query(Permission).filter(Permission.name == "task.view_all").first()
+        )
+        brand_role = db.query(Role).filter(Role.name == "brand_staff").first()
+        if task_view_all_perm is not None and brand_role is not None:
+            if _grant_perm_to_role(db, brand_role, task_view_all_perm):
+                logger.info("已将「查看全部任务」权限默认授予品牌部员工角色: task.view_all")
 
     # 1.5 [修复 2026-09-07] 存量分类迁移：旧 signage 分类按新口径拆分到「标识平面/标识设置」
     legacy_category_map = {
@@ -1042,9 +1147,9 @@ def _add_new_permissions(db: Session):
         logger.info(
             "已创建预设角色「品牌部员工」(brand_staff) 并授予 %d 个默认权限", granted,
         )
-    elif _refresh_brand_staff_perms(db, brand_role):
-        # [调整 2026-10-05] 默认口径从"仅任务相关"扩到"多模块"后，对**未被人工调整过**的
-        # 存量角色做一次受控刷新；人工改过的角色保持原样（尊重现场配置）。
+    elif SYNC_ROLE_DEFAULTS and _refresh_brand_staff_perms(db, brand_role):
+        # [调整 2026-11-05] 默认关闭：升级/重启不再自动改写已有角色的权限集合，
+        # 仅当显式设置 MEDPAL_SYNC_ROLE_DEFAULTS=1 时才做一次性对齐。
         logger.info(
             "品牌部员工角色的默认权限已按新口径刷新，当前共 %d 项",
             len(brand_role.permissions),
@@ -1135,23 +1240,26 @@ def _add_new_permissions(db: Session):
             if added > 0:
                 logger.info(f"已为 {role_name} 角色补充 {added} 个缺失权限")
 
-    # 2.6 [新增 2026-11-02] 预设角色默认口径 V2 的一次性对齐
+    # 2.6 [调整 2026-11-05] 预设角色默认口径对齐：默认关闭
     #
-    # 背景：角色权限的默认策略已统一为「仅首次创建时授予」（管理员现场配置可持久），
-    # 因此默认口径变更时需要一个显式的一次性对齐步骤，否则存量库永远停留在旧口径。
-    # 安全边界：仅当角色的当前权限集合是**旧默认集合的子集**（说明管理员没动过）时
-    # 才替换为新口径；人工调整过的角色保持原样并记录日志。
-    preset_refreshes = (
-        ("dept_manager", _DEPT_MANAGER_PERMS_V1, _DEPT_MANAGER_PERMS_V2),
-        ("employee", _EMPLOYEE_PERMS_V1, _EMPLOYEE_PERMS_V2),
-        (PURCHASER_ROLE_NAME, _PURCHASER_PERMS_V1, _PURCHASER_PERMS_V2),
-    )
-    for role_name, old_defaults, new_defaults in preset_refreshes:
-        preset_role = db.query(Role).filter(Role.name == role_name).first()
-        if _refresh_preset_role_perms(db, preset_role, old_defaults, new_defaults):
-            logger.info(
-                "预设角色 %s 的默认权限已对齐到 V2 口径（%d 项）", role_name, len(new_defaults),
-            )
+    # 背景：角色权限的默认策略是「仅首次创建时授予」，管理员现场配置应持久。
+    # 原实现在每次启动都执行一次对齐（当前集合等于快照时替换为新口径），
+    # 一旦版本更新调整了默认权限清单，线上角色就会在重启后变化。
+    # 现在改为必须显式开启 MEDPAL_SYNC_ROLE_DEFAULTS=1 才执行，用于确实需要
+    # 同步默认口径的那一次更新；执行结果会写入快照，重复执行无副作用。
+    if SYNC_ROLE_DEFAULTS:
+        preset_refreshes = (
+            ("dept_manager", _DEPT_MANAGER_PERMS_V1, _DEPT_MANAGER_PERMS_V2),
+            ("employee", _EMPLOYEE_PERMS_V1, _EMPLOYEE_PERMS_V2),
+            (PURCHASER_ROLE_NAME, _PURCHASER_PERMS_V1, _PURCHASER_PERMS_V2),
+        )
+        for role_name, old_defaults, new_defaults in preset_refreshes:
+            preset_role = db.query(Role).filter(Role.name == role_name).first()
+            if _refresh_preset_role_perms(db, preset_role, old_defaults, new_defaults):
+                logger.info(
+                    "预设角色 %s 的默认权限已对齐到 V2 口径（%d 项）",
+                    role_name, len(new_defaults),
+                )
 
     # 3. 用户角色完整性校验已提升到 init_default_roles() 每次启动都执行，
     #    不再仅依赖增量权限升级时的修复逻辑。见 _validate_all_user_roles()。
@@ -1232,6 +1340,9 @@ def _add_new_permissions(db: Session):
             if not role.work_type_scope:
                 role.work_type_scope = work_scope
                 logger.info(f"已设置角色 {role_name} 的 work_type_scope 默认值: {work_scope}")
+
+    # 6. [新增 2026-11-05] 标识总览权限收敛：仅品牌部员工与超级管理员保留
+    _enforce_signage_overview_brand_only(db)
 
     db.flush()
 

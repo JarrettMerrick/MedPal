@@ -18,12 +18,10 @@ from starlette.types import ASGIApp, Scope, Receive, Send
 
 from app.config import settings, PROJECT_ROOT, DATA_ROOT
 from app.routers import auth, staff, users, departments, audit, roles, data_io, uploads, staff_cards, notifications, messages, chunk_upload, system_config, regulations, user_department_scope, signages, floor_plans, signage_alerts, signage_export, signage_batch, campus, signage_categories, suppliers, signage_inspections, signage_repairs, branding, registration, account_settings, staff_change, feature_settings, notification_settings, design_files, file_taxonomy
-# [新增 2026-10-23] 标识采集包导入（外网 H5 采集 → 摆渡 → 内网批量导入）
-from app.routers import signage_import
 # [新增 2026-09-30] 协作需求排期（品牌部协作需求）
 from app.routers import tasks
-# [新增 2026-10-30] 外网协作站同步（协作需求 + 标识巡检的基线/回传包）
-from app.routers import portal_sync
+# [移除 2026-11-30] MFRP 外网协作站同步（portal_sync）与标识采集包导入（signage_import）
+# 两项能力已整体下线，对应路由/服务/模型文件已删除。
 # [新增 2026-10-16] 自动运维（系统设置 → 自动运维：作业清单 + 手动执行）
 from app.routers import ops
 # [新增 2026-10-20] 系统公告（登录弹窗 / 历史查阅 / 超管维护）
@@ -346,7 +344,118 @@ async def lifespan(_app: FastAPI):
         shutdown()
 
 
-app = FastAPI(title=settings.app_name, version=APP_VERSION, lifespan=lifespan)
+# ── 安全响应头中间件 ────────────────────────────────────────────────
+# [新增 2026-11-30 / 安全] 原实现没有任何安全响应头：`Content-Security-Policy`、
+# `X-Content-Type-Options`、`X-Frame-Options`、`Strict-Transport-Security` 全仓 0 命中。
+#
+# 为什么必须补：access_token 已改为内存存储（frontend/src/utils/tokenStore.ts），
+# 这能防「XSS 读走 localStorage 里的长期凭据」，但**防不了**「XSS 在页面上下文里
+# 直接以受害者身份发请求」—— 攻击代码与业务代码同源同上下文，不需要读 token。
+# 收敛这条路径只能靠 CSP。
+#
+# 各项配置的依据（改错任一项都会白屏，务必对照前端实际用到的能力）：
+#   script-src 'self'           index.html 无内联脚本，Vite 产物为外链 module
+#   style-src  'unsafe-inline'  antd 5 运行时注入 <style>；SignageDetail 还会
+#                               通过 scopeCss 注入样式块，必须放开内联样式
+#   img-src    data: blob:      favicon 为 data URI（index.html:8）、上传预览用 blob:
+#   media-src  blob:            视频预览
+#   worker-src blob:            分片上传/二维码可能起 worker
+#   object-src 'none'           不依赖 <object>/<embed>
+#   frame-ancestors 'none'      与 X-Frame-Options: DENY 双保险，防点击劫持
+_CSP_POLICY = (
+    "default-src 'self'; "
+    "script-src 'self'; "
+    "style-src 'self' 'unsafe-inline'; "
+    "img-src 'self' data: blob:; "
+    "font-src 'self' data:; "
+    "media-src 'self' blob:; "
+    "connect-src 'self'; "
+    "worker-src 'self' blob:; "
+    "object-src 'none'; "
+    "base-uri 'self'; "
+    "form-action 'self'; "
+    "frame-ancestors 'none'"
+)
+
+# 灰度期使用 Report-Only：浏览器**不拦截**，只在控制台报违规，用于发现遗漏的资源来源。
+# 观察 1~2 周确认无白屏后，把下面的头名换成 "Content-Security-Policy" 即切换为强制。
+_CSP_HEADER_NAME = "Content-Security-Policy-Report-Only"
+
+_SECURITY_HEADERS: tuple[tuple[str, str], ...] = (
+    ("X-Content-Type-Options", "nosniff"),
+    ("X-Frame-Options", "DENY"),
+    ("Referrer-Policy", "strict-origin-when-cross-origin"),
+    ("Permissions-Policy", "geolocation=(), microphone=(), camera=()"),
+    (_CSP_HEADER_NAME, _CSP_POLICY),
+)
+
+
+def _scope_header(scope: Scope, name: bytes) -> str:
+    """读取 ASGI scope 中的请求头（ASGI 规定头名一律小写），缺失时返回空串。"""
+    for key, value in scope.get("headers", []):
+        if key.lower() == name:
+            return value.decode("latin-1").strip().lower()
+    return ""
+
+
+class SecurityHeadersMiddleware:
+    """为所有 HTTP 响应注入安全响应头。
+
+    采用纯 ASGI 实现而非 BaseHTTPMiddleware：后者会包装响应体，
+    对 /api/data-io 的导出下载与 /uploads 的 FileResponse 有额外开销与已知兼容问题，
+    与本项目 RequestLogMiddleware 的实现风格保持一致。
+
+    HSTS 只在「实际为 HTTPS」时下发 —— 当前生产是 443 明文 HTTP，
+    无条件加 HSTS 会让浏览器在 max-age 内强制升级 https，把用户挡在门外。
+    """
+
+    def __init__(self, app: ASGIApp):
+        self.app = app
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        if scope["type"] != "http":
+            await self.app(scope, receive, send)
+            return
+
+        is_https = (
+            scope.get("scheme") == "https"
+            or _scope_header(scope, b"x-forwarded-proto") == "https"
+        )
+
+        async def send_wrapper(message):
+            if message["type"] == "http.response.start":
+                headers = list(message.get("headers", []))
+                existing = {name.decode("latin-1").lower() for name, _ in headers}
+                extra = list(_SECURITY_HEADERS)
+                if is_https:
+                    extra.append((
+                        "Strict-Transport-Security",
+                        "max-age=31536000; includeSubDomains",
+                    ))
+                for name, value in extra:
+                    if name.lower() not in existing:
+                        headers.append((name.encode("latin-1"), value.encode("latin-1")))
+                message["headers"] = headers
+            await send(message)
+
+        await self.app(scope, receive, send_wrapper)
+
+
+# [安全修复 2026-11-30] 生产环境关闭交互式 API 文档与 OpenAPI 描述文件。
+# 原实现始终开放 /docs、/redoc、/openapi.json，且 enforce_password_change 中间件的
+# PUBLIC_PATHS 还显式放行了这三条路径 —— 等于把 40 个 router、300+ 个端点的
+# 完整参数与响应结构公开给任何能访问该端口的人，为攻击者提供精准攻击地图。
+# 本地开发仍需文档，因此仅在 production 关闭。
+_IS_PRODUCTION = settings.environment == "production"
+
+app = FastAPI(
+    title=settings.app_name,
+    version=APP_VERSION,
+    lifespan=lifespan,
+    docs_url=None if _IS_PRODUCTION else "/docs",
+    redoc_url=None if _IS_PRODUCTION else "/redoc",
+    openapi_url=None if _IS_PRODUCTION else "/openapi.json",
+)
 
 # 中间件注册顺序：后注册的在外层（先执行）。RequestLogMiddleware 放在最外以捕获所有请求。
 app.add_middleware(RequestLogMiddleware)
@@ -361,6 +470,10 @@ app.add_middleware(
     # 必须显式暴露，否则前端取不到 X-Request-Id（同源部署无此限制）。
     expose_headers=["X-Request-Id"],
 )
+
+# [新增 2026-11-30 / 安全] 安全响应头放在最外层（最后注册）：即使内层中间件
+# 提前返回（鉴权 401/403、限流 429）或全局异常处理器产出 500，安全头也不会丢失。
+app.add_middleware(SecurityHeadersMiddleware)
 
 
 # [新增 2026-09-17] 待审核账号（User.review_status == "pending"）的接口白名单。
@@ -468,11 +581,14 @@ def _can_access_upload_path(db, user, rel_path: str) -> bool:
 
     fname = _os.path.basename(rel_path or "")
     stem = _os.path.splitext(fname)[0]
+    # [安全修复 2026-11-30] 安全判定一律 fail-closed：
+    # 无法从文件名解析出归属时，不再"默认放行"，而是拒绝。否则任何命名异常的
+    # 文件都会对全部已认证账号（含最低权限的职员）开放下载。
     if not stem:
-        return True
+        return False
     emp_id = stem.split("_")[0]
     if not emp_id:
-        return True
+        return False
 
     # 访问本人自己的文件始终允许
     if getattr(user, "employee_id", None) == emp_id:
@@ -482,23 +598,51 @@ def _can_access_upload_path(db, user, rel_path: str) -> bool:
     staff = db.query(Staff).filter(Staff.employee_id == emp_id).first()
     if staff is None:
         # [新增 2026-09-17] 文件库（uploads/files/）：设计源文件按 file.view 权限管控。
-        # 该目录文件名不含人员工号，若沿用「已认证即可访问」会让任意账号直接下载设计源文件。
-        if (rel_path or "").startswith("files/"):
-            try:
-                from app.dependencies import has_permission, PERM_FILE_VIEW
+        # [安全修复 2026-11-30] 原实现只对 files/ 做了权限校验，其余非人员目录
+        # （标识照片 / 巡检 / 维修 / 设计源文件）一律 return True，任意已认证账号
+        # 只要猜到 URL 就能下载，完全绕开 RBAC。现按目录映射到对应模块的只读权限点。
+        try:
+            from app.dependencies import (
+                has_permission,
+                PERM_FILE_VIEW,
+                PERM_SIGNAGE_VIEW,
+            )
+
+            scope = (rel_path or "").split("/", 1)[0]
+            if scope == "files":
                 return has_permission(user, PERM_FILE_VIEW)
-            except Exception as _perm_err:
-                logger.warning(f"文件库访问权限校验异常，按拒绝处理: {_perm_err}", exc_info=True)
-                return False
-        # 其余非人员文件（制度/标识/平面图等），无法按人员归属判定 → 维持原行为
+            if scope == "signage":
+                # 该目录同时承载标识现场照片与历史设计源文件，两者任一权限即可
+                return has_permission(user, PERM_FILE_VIEW) or has_permission(
+                    user, PERM_SIGNAGE_VIEW
+                )
+            if scope in ("inspection", "repair"):
+                return has_permission(user, PERM_SIGNAGE_VIEW)
+        except Exception as _perm_err:
+            logger.error(
+                "上传文件权限校验异常，按拒绝处理: %s: %s",
+                type(_perm_err).__name__,
+                _perm_err,
+                exc_info=True,
+            )
+            return False
+        # 其余共享目录（richtext 富文本图 / departments 科室合照 / regulations 制度图等）
+        # 属全单位可见内容，维持「已认证即可读」。如需按模块收紧，在上方追加映射即可。
         return True
 
     try:
         from app.dependencies import has_department_access
         return has_department_access(user, staff.department, db)
     except Exception as _e:
-        logger.warning(f"上传文件归属校验异常，按放行处理: {type(_e).__name__}: {_e}", exc_info=True)
-        return True
+        # [安全修复 2026-11-30] 原实现异常时 return True（放行），等于任意一次校验
+        # 异常就把全院员工照片对所有人开放。改为 fail-closed。
+        logger.error(
+            "上传文件归属校验异常，按拒绝处理: %s: %s",
+            type(_e).__name__,
+            _e,
+            exc_info=True,
+        )
+        return False
 
 
 # 首次登录强制改密中间件（防止绕过前端直接调用API）
@@ -510,9 +654,12 @@ async def enforce_password_change(request, call_next):
 
     path = request.url.path
     # 无需校验的公开端点
+    # [安全修复 2026-11-30] 移除 /docs、/redoc、/openapi.json：
+    # 生产环境已不注册这三条路由（见 app = FastAPI(...) 处），此处同时移除白名单，
+    # 避免日后有人恢复路由时被本中间件无意放行。
     PUBLIC_PATHS = {
         "/api/auth/login", "/api/auth/refresh", "/api/auth/logout",
-        "/api/health", "/", "/docs", "/redoc", "/openapi.json",
+        "/api/health", "/",
         # [新增 2026-09-10] 品牌公开只读接口：登录页与强制改密用户均需读取
         "/api/public/branding",
         # [新增 2026-09-10] 登录页自助注册：选项读取与申请提交均免登录
@@ -644,14 +791,20 @@ _FEATURE_TASKS_DEPS = [Depends(require_feature_enabled("tasks"))]
 # 关闭文件管理不再影响标识平面相关接口，反之亦然。
 _FEATURE_FILE_DEPS = [Depends(require_feature_enabled("file"))]
 # [新增 2026-10-21] 系统公告：单位可整体停用公告能力（关闭后不再弹窗、菜单隐藏）。
-# 未配置时默认启用，与其余开关一致（升级后行为不倒退）。
+# [调整 2026-11-30] 未配置时按功能默认值停用（见 FEATURE_DEFAULT_ENABLED）。
 _FEATURE_ANNOUNCEMENT_DEPS = [Depends(require_feature_enabled("announcement"))]
 # [新增 2026-10-21] 宣传物料：单位可整体停用该模块（关闭后菜单隐藏、接口 403）。
 _FEATURE_PROMO_DEPS = [Depends(require_feature_enabled("promo"))]
-# [新增 2026-11-02] MFRP服务（采集包导入 + 外网同步）总开关
-_FEATURE_MFRP_DEPS = [Depends(require_feature_enabled("mfrp"))]
+# [移除 2026-11-30] _FEATURE_MFRP_DEPS（MFRP服务开关）：功能已整体下线。
 
 app.include_router(auth.router)
+# [安全修复 2026-11-30] 「测试账号快捷登录」（/api/auth/demo-accounts、/demo-login）
+# 仅在本地开发且显式开启时注册。生产环境这两个路径**不存在**（404），
+# 而不是仅靠运行时判断返回空列表 —— 避免漏配 ENVIRONMENT 就把免密登录超管的后门
+# 暴露到公网。白名单账号本身也由 services/demo_accounts.py 二次校验。
+if settings.environment == "development" and settings.demo_login_enabled:
+    app.include_router(auth.demo_router)
+    logger.warning("已启用测试账号快捷登录（仅限本地开发环境使用）")
 app.include_router(staff.router)
 app.include_router(users.router)
 app.include_router(departments.router)
@@ -687,12 +840,7 @@ app.include_router(floor_plans.router, dependencies=_FEATURE_SIGNAGE_DEPS)
 app.include_router(signage_alerts.router, dependencies=_FEATURE_SIGNAGE_DEPS)
 app.include_router(signage_export.router, dependencies=_FEATURE_SIGNAGE_DEPS)
 app.include_router(signage_batch.router, dependencies=_FEATURE_SIGNAGE_DEPS)
-# [新增 2026-10-23] 标识采集包导入：与标识模块同受 feature_signage 开关控制；
-# 权限在接口内聚为 data.import（仅管理员），采集员不持有内网账号。
-app.include_router(
-    signage_import.router,
-    dependencies=_FEATURE_SIGNAGE_DEPS + _FEATURE_MFRP_DEPS,
-)
+# [移除 2026-11-30] signage_import.router（标识采集包导入）：MFRP 采集站已下线，无采集包来源。
 # 注意：user_department_scope 属「用户/角色」范畴（角色管理的数据范围配置），不随标识开关关闭
 app.include_router(user_department_scope.router)
 # [修复 2026-09-03] 注册院区管理路由
@@ -713,10 +861,7 @@ app.include_router(file_taxonomy.tag_router, dependencies=_FEATURE_FILE_DEPS)
 # [新增 2026-09-30] 协作需求排期（品牌部协作需求）
 # 受「系统设置 → 功能开关 → 协作需求」控制；权限点为分类「协作需求」下的 task.*
 app.include_router(tasks.router, dependencies=_FEATURE_TASKS_DEPS)
-# [新增 2026-10-30] 外网协作站：不受单一功能开关约束（基线同时含任务与标识），
-# 由 data.export / data.import 双权限点控制。
-# [新增 2026-11-02] 外网同步纳入「MFRP服务」总开关，关闭后接口统一 403
-app.include_router(portal_sync.router, dependencies=_FEATURE_MFRP_DEPS)
+# [移除 2026-11-30] portal_sync.router（外网协作站同步）：MFRP 功能已整体下线。
 # [新增 2026-10-16] 自动运维：作业清单、手动执行、健康快照。
 # 权限点为 system.backup（「数据备份」，默认仅超管），在各接口内聚；不受功能开关约束
 app.include_router(ops.router)
@@ -1039,10 +1184,24 @@ def startup():
             init_default_roles(db)
             init_default_configs(db)
             # [新增 2026-09-10] 确保系统始终存在至少一个超级管理员：
-            # 首次部署自动创建 admin / MedPal@admin（首登强制改密）；
+            # 首次部署自动创建 admin（初始口令来自 INIT_ADMIN_PASSWORD 环境变量，
+            # 未提供则随机生成并写入 data/initial_admin_password.txt，首登强制改密）；
             # 已存在超级管理员则跳过，不改动任何既有账号。
             init_default_admin(db)
             db.commit()  # 提交角色/权限等初始数据到数据库
+            # [新增 2026-11-05] 通知配置固化：把当前默认值写入规则行（仅补缺失）。
+            # 之后生效配置以库为准，升级调整默认文案/开关不再影响线上已有事件。
+            try:
+                from app.services import notification_center
+                created_rules = notification_center.materialize_defaults(db)
+                db.commit()
+                if created_rules:
+                    logger.info(
+                        "已固化 %d 个通知事件的默认配置（后续升级不再变更）", created_rules,
+                    )
+            except Exception as notify_err:
+                db.rollback()
+                logger.warning(f"通知配置固化失败（不影响启动）: {notify_err}", exc_info=True)
             # [新增 2026-10-20] 排队号回填：为历史任务补「YYMM+当月序号」并初始化月度计数器。
             # 幂等：已分配号码的任务不再改动；新库无任务时不产生写入。
             try:
@@ -1054,6 +1213,16 @@ def startup():
             except Exception as queue_err:
                 db.rollback()
                 logger.warning(f"排队号回填失败（不影响启动）: {queue_err}", exc_info=True)
+            # [新增 2026-11-04] 设计文件逐份审核回填：存量设计文件视为「已通过」，
+            # 并反查文件库来源任务，避免升级后历史文件从文件管理消失（幂等）。
+            try:
+                from app.services.design_file_review_migrator import backfill_design_file_reviews
+                review_stat = backfill_design_file_reviews(db)
+                if any(review_stat.values()):
+                    logger.info(f"设计文件审核状态回填：{review_stat}")
+            except Exception as review_err:
+                db.rollback()
+                logger.warning(f"设计文件审核状态回填失败（不影响启动）: {review_err}", exc_info=True)
             # [新增 2026-10-21] 宣传物料封面回填：为历史 PDF / PPTX 物料补生成封面（幂等）。
             # 视频封面由前端截帧，服务端无法补；无封面时前端回退格式图标。
             try:
@@ -1142,20 +1311,7 @@ def startup():
         finally:
             db.close()
 
-        # [新增 2026-10-30] 恢复中断的外网回传导入批次：
-        # 服务重启后 running 批次不会自己结束，置 failed 允许管理员重导（幂等，不会重复建单）。
-        try:
-            from app.database import SessionLocal
-            from app.services.portal_import_service import recover_interrupted
-            _portal_db = SessionLocal()
-            try:
-                recovered = recover_interrupted(_portal_db)
-            finally:
-                _portal_db.close()
-            if recovered:
-                logger.warning("已恢复 %s 个中断的外网回传导入批次（置 failed，可重导）", recovered)
-        except Exception as portal_err:
-            logger.warning("恢复外网回传导入批次失败（非致命）: %s", portal_err, exc_info=True)
+        # [移除 2026-11-30] 恢复中断的外网回传导入批次：MFRP 功能已整体下线。
 
         # 启动定时备份
         start_scheduler()

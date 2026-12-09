@@ -69,6 +69,19 @@ def _get_or_404(db: Session, file_id: int):
     return record
 
 
+def _assert_file_visible(db: Session, user, record) -> None:
+    """[新增 2026-11-04] 校验当前用户对该文件的可见范围。
+
+    无 file.view_all 时：仅本人上传、或被制度/宣传物料引用的文件可访问；
+    否则 403。详情 / 预览 / 下载 / 版本相关接口共用这一口径。
+    """
+    if not svc.can_access_file(db, user, record):
+        raise HTTPException(
+            status_code=403,
+            detail="无权查看该文件：仅能查看本人上传的，或被制度、宣传物料引用的文件",
+        )
+
+
 # ==================== 列表与统计（静态路径需定义在 /{file_id} 之前） ====================
 
 @router.get("")
@@ -99,6 +112,8 @@ def list_files(
         tag_ids=parsed_tag_ids,
         start_date=start_date, end_date=end_date, is_standard=is_standard,
         only_deleted=only_deleted, uncategorized=uncategorized,
+        # [新增 2026-11-04] 无 file.view_all 时只能看到本人上传 + 被制度/宣传物料引用的文件
+        user=current_user,
     )
     return {"total": total, "page": page, "page_size": page_size, "items": items}
 
@@ -109,7 +124,8 @@ def file_summary(
     db: Session = Depends(get_db),
 ):
     """文件库概览：总数 / 标准文件数 / 未分类数 / 回收站数 / 占用空间"""
-    return svc.count_summary(db)
+    # [新增 2026-11-04] 按可见范围统计，与列表口径保持一致
+    return svc.count_summary(db, current_user)
 
 
 @router.get("/standard-options")
@@ -180,6 +196,8 @@ def get_file_detail(
     db: Session = Depends(get_db),
 ):
     """文件详情：元数据 + 标签 + 版本历史 + 引用它的标识清单"""
+    # [新增 2026-11-04] 无 file.view_all 时仅本人上传或被制度/宣传物料引用的文件可见
+    _assert_file_visible(db, current_user, _get_or_404(db, file_id))
     detail = svc.get_file_detail(db, file_id)
     if not detail:
         raise HTTPException(status_code=404, detail="文件不存在")
@@ -220,6 +238,8 @@ def download_file(
 ):
     """下载文件（以原始显示名作为下载文件名）"""
     record = _get_or_404(db, file_id)
+    # [新增 2026-11-04] 可见范围校验
+    _assert_file_visible(db, current_user, record)
     absolute_path = os.path.join(UPLOAD_ROOT, record.stored_path)
     if not os.path.exists(absolute_path):
         raise HTTPException(status_code=404, detail="文件已丢失，请联系管理员")
@@ -237,6 +257,8 @@ def preview_file(
 ):
     """在线预览（图片 / PDF 内联展示；其余类型返回 400，请走下载）"""
     record = _get_or_404(db, file_id)
+    # [新增 2026-11-04] 可见范围校验
+    _assert_file_visible(db, current_user, record)
     preview_type = svc._preview_type(record.file_ext)
     if preview_type == "none":
         raise HTTPException(status_code=400, detail="该文件类型不支持在线预览，请下载后查看")
@@ -458,6 +480,9 @@ def batch_download(
     响应头 X-Packed-Count / X-Skipped-Count 供前端提示打包结果
     （skipped = 记录存在但磁盘文件缺失，已在 zip 中跳过）。
     """
+    # [新增 2026-11-04] 可见范围校验：越权 ID 直接 403，避免通过批量接口绕过单文件限制
+    for file_id in payload.ids:
+        _assert_file_visible(db, current_user, _get_or_404(db, file_id))
     try:
         buffer, stats = svc.build_files_zip(db, payload.ids)
     except ValueError as exc:

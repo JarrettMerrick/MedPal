@@ -68,7 +68,7 @@ PERM_REGULATION_DELETE = "regulation.delete"
 # 标识管理
 PERM_SIGNAGE_VIEW = "signage.view"
 # [新增 2026-09-18] 标识总览：独立于 signage.view 的权限点。
-# 需求：默认仅「科室管理员」与「超级管理员」拥有，普通员工不可见（导航菜单与页面访问一并受控）。
+# [调整 2026-11-05] 默认仅「品牌部员工」与「超级管理员」拥有，其他角色可在角色管理中授予。
 PERM_SIGNAGE_OVERVIEW = "signage.overview"
 PERM_SIGNAGE_CREATE = "signage.create"
 PERM_SIGNAGE_EDIT = "signage.edit"
@@ -88,6 +88,10 @@ PERM_FILE_VIEW = "file.view"                        # 文件库 - 浏览 / 预�
 PERM_FILE_UPLOAD = "file.upload"                    # 文件库 - 上传文件
 PERM_FILE_EDIT = "file.edit"                        # 文件库 - 编辑（改名/分类/标签/标准标记、维护分类与标签）
 PERM_FILE_DELETE = "file.delete"                    # 文件库 - 删除（含批量与彻底删除）
+# [新增 2026-11-04] 文件可见范围细分：
+#   未授予时只能看到「自己上传的」+「被制度 / 宣传物料引用的」文件；
+#   授予后可浏览文件库全部文件。下载 / 预览 / 详情同样受此约束。
+PERM_FILE_VIEW_ALL = "file.view_all"                # 文件库 - 查看全部文件（不受归属限制）
 # 用户管理
 PERM_USER_VIEW = "user.view"
 PERM_USER_CREATE = "user.create"
@@ -141,17 +145,18 @@ PERM_TASK_PURCHASE = "task.purchase"            # 填写采购信息（单号 / 
 PERM_TASK_INSTALL = "task.install"              # 填写安装结算明细
 PERM_TASK_VIEW_AMOUNT = "task.view_amount"      # 查看金额（无该权限时接口直接剔除金额字段）
 PERM_TASK_DELETE = "task.delete"                # 删除任务
+# [新增 2026-11-05] 查看全部任务：勾选 = 可见全部协作需求；未勾选 = 只看与本人相关
+# （本人申请 / 本人负责 / 被列为关联人）。默认仅品牌部员工与超级管理员拥有。
+PERM_TASK_VIEW_ALL = "task.view_all"
 # [新增 2026-10-21] 宣传物料（品牌协作 → 宣传物料）
 # 归属分类：「宣传物料」。查看/下载默认全员；维护（新增/修改/删除/标记过期）仅品牌部与超管。
 # promo.view 对预设角色直接授予，存量库在权限首次创建时回填给所有角色（默认全员口径）；
 # promo.manage 首次创建时授予「品牌部员工」及拥有任务管理权限的自定义品牌部角色。
 PERM_PROMO_VIEW = "promo.view"                  # 查看与下载宣传物料（默认全员）
 PERM_PROMO_MANAGE = "promo.manage"              # 维护宣传物料（品牌部员工 / 超级管理员）
-# 「品牌部」口径：拥有任一任务管理权限即视为任务管理者，可查看全部任务。
-# 用权限而非部门名判定，避免把"品牌部"写死成某个科室名称（科室改名/多科室协作都会失效）。
-TASK_MANAGER_PERMS = (
-    PERM_TASK_CREATE, PERM_TASK_STATUS, PERM_TASK_PURCHASE, PERM_TASK_INSTALL,
-)
+# [调整 2026-11-05] 「可见全部任务」由独立权限点 task.view_all 决定，
+# 不再用「拥有任一任务管理权限」推断 —— 采购/科室管理员即使能执行操作，
+# 也不应默认看到全院需求。默认仅品牌部员工与超级管理员拥有，可在角色管理中授予。
 
 SUPER_ROLES = (ROLE_SUPER_ADMIN,)  # now = admin_manager
 
@@ -310,18 +315,17 @@ def has_any_permission(user: User, *permission_names: str) -> bool:
 
 
 def is_task_manager(user: User) -> bool:
-    """是否属于协作需求模块的「品牌部」（可视全部任务）。
+    """协作需求「可视全部任务」的唯一判定入口（列表 / 详情 / 附件 / 导出 / 工作台共用）。
 
-    [新增 2026-09-30] 数据可见性的唯一判定入口，供列表、详情、附件下载共用，
-    避免三处各自实现导致"列表能看到、详情打不开"这类不一致：
-
-        品牌部（有任一任务管理权限：录入 / 状态 / 采购 / 安装）→ 全部任务
-        仅 task.view → 只可见关联到本人账号的任务（申请人 + 相关人）
+    [调整 2026-11-05] 由独立权限点 `task.view_all`（「查看全部任务」）决定：
+      - 已勾选 → 可见全部协作需求；
+      - 未勾选 → 只看与本人相关的需求（申请人 / 项目负责人 / 关联人）；
+      - 默认仅品牌部员工与超级管理员拥有，可在「角色管理」中按角色授予/回收。
 
     返回 False 不代表无权访问：调用方据此决定"是否加关联过滤"，
     真正的访问入口仍由 require_permission(PERM_TASK_VIEW) 把关。
     """
-    return has_any_permission(user, *TASK_MANAGER_PERMS)
+    return has_permission(user, PERM_TASK_VIEW_ALL)
 
 
 def require_permission(permission_name: str):
@@ -359,10 +363,13 @@ def require_feature_enabled(feature: str):
         router = APIRouter(prefix="/api/messages",
                            dependencies=[Depends(require_feature_enabled("messages"))])
     """
-    from app.services.system_config_service import FEATURE_LABELS, get_feature_flags
+    from app.services.system_config_service import (
+        FEATURE_LABELS, get_feature_flags, is_feature_default_enabled,
+    )
 
     def checker(db: Session = Depends(get_db)) -> None:
-        if not get_feature_flags(db).get(feature, True):
+        # [调整 2026-11-30] 兜底取该功能的默认值（部分功能默认关闭），不再一律视为启用
+        if not get_feature_flags(db).get(feature, is_feature_default_enabled(feature)):
             label = FEATURE_LABELS.get(feature, feature)
             raise HTTPException(status_code=403, detail=f"「{label}」功能已被管理员关闭")
 

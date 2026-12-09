@@ -63,3 +63,61 @@ ReactDOM.createRoot(document.getElementById('root')!).render(
     </UiPrefsProvider>
   </React.StrictMode>
 );
+
+/**
+ * 启动画面收尾（与 index.html 的 #mp-splash 配对）
+ * ==================================================================
+ * [新增 2026-11-30] 启动画面写在 index.html 里，因为跨洋拉取主包期间 React
+ * 还不存在，任何 React 组件都来不及渲染。此处负责在首帧就绪后把它淡出。
+
+ * 三个时序决策：
+ *   1. **双 rAF**：等 React 首次提交并完成绘制后再淡出，避免"启动屏先消失、
+ *      内容还没画出来"的空白帧；
+ *   2. **最小停留 420ms**：命中缓存时 JS 秒开，若启动屏一闪而过反而像是画面
+ *      抽搐；短暂停留让动画成立，超过阈值（慢网）则立即淡出，不多等一毫秒；
+ *   3. **本次会话只播一次**：sessionStorage 记录后，同一标签页内的刷新直接
+ *      跳过，避免高频使用者每次按 F5 都看一遍开场动画。
+ */
+const SPLASH_MIN_VISIBLE_MS = 420;
+const SPLASH_FADE_MS = 460;
+const SPLASH_SEEN_KEY = 'mp-splash-seen';
+
+function dismissBootSplash(): void {
+  const splash = document.getElementById('mp-splash');
+  if (!splash) {
+    document.body.classList.remove('mp-booting');
+    return;
+  }
+
+  let alreadySeen = false;
+  try {
+    alreadySeen = sessionStorage.getItem(SPLASH_SEEN_KEY) === '1';
+    sessionStorage.setItem(SPLASH_SEEN_KEY, '1');
+  } catch {
+    // 隐私模式下 sessionStorage 可能抛异常：按"首次"处理，动画照常播放
+  }
+
+  const finish = () => {
+    splash.remove();
+    document.body.classList.remove('mp-booting');
+  };
+
+  if (alreadySeen) {
+    finish();
+    return;
+  }
+
+  // 模块执行时刻距页面导航的时间：慢网下已远超阈值，此处直接淡出
+  const elapsedMs = performance.now();
+
+  requestAnimationFrame(() => {
+    requestAnimationFrame(() => {
+      window.setTimeout(() => {
+        splash.classList.add('is-hidden');
+        window.setTimeout(finish, SPLASH_FADE_MS);
+      }, Math.max(0, SPLASH_MIN_VISIBLE_MS - elapsedMs));
+    });
+  });
+}
+
+dismissBootSplash();

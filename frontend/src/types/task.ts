@@ -45,7 +45,23 @@ export interface TaskAttachment {
   source?: 'manual' | 'external' | string;
   external_uploader?: string | null;
   external_visible?: boolean;
+  /** [新增 2026-11-04] 设计文件逐份审核状态：pending / approved / rejected（非设计文件为 null） */
+  review_status?: 'pending' | 'approved' | 'rejected' | null;
+  review_status_label?: string | null;
+  /** 退回原因 */
+  review_remark?: string | null;
+  /** 审核轮次（同一文件多轮退回时递增） */
+  review_round?: number | null;
+  reviewed_at?: string | null;
   created_at?: string | null;
+}
+
+/** [新增 2026-11-04] 设计文件审核汇总 */
+export interface DesignFileSummary {
+  total: number;
+  pending: number;
+  approved: number;
+  rejected: number;
 }
 
 /** 任务关联的文件库文件（"关联附件"：引用式，不复制文件） */
@@ -88,8 +104,10 @@ export interface DesignTask {
   external_submitter?: string | null;
   external_visible?: boolean;
   title: string;
-  /** [新增 2026-10-05] 任务类型：signage 标识 / floorplan 平面 / photo 拍摄 / promotion 宣传 */
+  /** [调整 2026-11-04] 需求类型：signage 标识标牌 / floorplan 平面设计 / photo 视频拍摄 / promotion 文案发表 */
   task_type?: string | null;
+  /** [新增 2026-11-03] 是否无 OA 申请单（true=无OA，false=有OA） */
+  has_oa?: boolean;
   /** 中文名（后端下发，避免前端各处重复映射） */
   task_type_label?: string | null;
   /** [新增 2026-10-17] 是否需要制作（需要时 production_spec 必填） */
@@ -129,6 +147,16 @@ export interface DesignTask {
   purchase_no?: string | null;
   purchase_owner?: string | null;
   purchase_owner_name?: string | null;
+  /** [新增 2026-11-03] 物资需求单号（下单采购时填写） */
+  material_req_no?: string | null;
+  /** [新增 2026-11-03] 采购 PR 单号（采购完成时填写，可选） */
+  pr_no?: string | null;
+  /** [新增 2026-11-03] 供应商名称（从系统供应商中选取，可选） */
+  supplier_name?: string | null;
+  /** [新增 2026-11-03] 供应商联系人（选供应商时快照） */
+  supplier_contact?: string | null;
+  /** [新增 2026-11-03] 供应商电话（选供应商时快照） */
+  supplier_phone?: string | null;
   install_total?: number | null;
   cancel_reason?: string | null;
   cancelled_by?: string | null;
@@ -140,6 +168,8 @@ export interface DesignTask {
   purchase_items?: PurchaseItem[];
   install_items?: InstallItem[];
   attachments?: TaskAttachment[];
+  /** [新增 2026-11-04] 设计文件审核汇总 */
+  design_file_summary?: DesignFileSummary | null;
   timeline?: TaskTimelineItem[];
   status_times?: Record<string, string | null>;
 }

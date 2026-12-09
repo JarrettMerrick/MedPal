@@ -67,10 +67,26 @@ class Settings(BaseSettings):
     #  auth_service.get_default_password 读取并支持 {工号} 占位符），
     # 未配置时回退 MedPal@2026。保留本字段仅为兼容 .env 中既有的
     # DEFAULT_PASSWORD 键（避免历史配置引发解析错误）。
+    # [安全 2026-11-30] 该回退值会随源码公开，因此所有走此口令的建号路径
+    # 必须同时置 must_change_password=True（user_service.create_user 已满足）。
     default_password: str = "MedPal@2026"
+
+    # [安全修复 2026-11-30] 首次部署时超级管理员 admin 的初始口令来源。
+    # 留空 → 启动时随机生成 16 位强口令，写入 DATA_ROOT/initial_admin_password.txt
+    # （权限 0600），并在日志中只提示文件路径、不打印口令本身。
+    # 也可通过环境变量 INIT_ADMIN_PASSWORD 显式注入（便于自动化部署取用）。
+    init_admin_password: str = ""
 
     # CORS 跨域（逗号分隔的字符串，运行时解析为列表）
     cors_origins: str = "http://localhost:3000"
+
+    # [安全修复 2026-11-30] 可信反向代理层数（用于解析真实客户端 IP）。
+    # SQLite 持久化的登录/注册限流按 IP 分桶，若无条件信任 X-Forwarded-For，
+    # 攻击者每个请求伪造一个随机 IP 即可完全绕过限流。
+    #   0 = 直连部署（无反向代理）→ 忽略 X-Forwarded-For/X-Real-IP，使用 TCP 源地址；
+    #   N = 前面有 N 层可信代理（如 Nginx/Caddy）→ 取 X-Forwarded-For 右起第 N 跳。
+    # 注意：必须取右起而非左起，最左侧的地址可被客户端任意伪造。
+    trusted_proxy_count: int = 0
 
     # 文件上传
     # [改进/F3] 默认值由 10 改为 20，与 upload_service 实际生效的限制一致；
@@ -80,6 +96,10 @@ class Settings(BaseSettings):
     # [新增 2026-10-21] 宣传物料上传上限：宣传视频 / PPT / 手册等大文件远超 20MB，
     # 单文件上限独立配置（默认 500MB），不影响照片类上传的既有 20MB 限制。
     promo_upload_max_size_mb: int = 500
+    # [新增 2026-11-04] 协作需求「设计文件」上传上限：设计源文件（PSD / AI 导出 PDF、
+    # 高精度图）常达数十至数百 MB，单独放宽到 300MB；
+    # 其余附件（文案稿 / 审批单 / 验收图）仍沿用 upload_max_size_mb 的 20MB 限制。
+    task_design_file_max_size_mb: int = 300
     # [新增 2026-10-21] 宣传物料下载限速（单位 **MB/s**，5 ≈ 40Mbps；设为 0 表示不限速）。
     # 目的：小带宽环境下单个大文件下载不得占满链路，避免自身连接超时与其他业务被拖慢。
     # 若需按 Mbps 限速（如 5Mbps ≈ 0.625MB/s），把这里除以 8 即可。
@@ -102,7 +122,11 @@ class Settings(BaseSettings):
     backup_max_count: int = 7
 
     # 环境
-    environment: str = "development"
+    # [安全修复 2026-11-30] 默认值由 development 改为 production（fail-safe）：
+    # 漏配 ENVIRONMENT 时按生产模式运行（关闭 /docs、不注册免密快捷登录端点），
+    # 而不是默认进入"开发模式"把调试后门暴露到公网。本地开发请显式设置
+    # ENVIRONMENT=development（.env.example 已给出对应说明）。
+    environment: str = "production"
 
     # [新增 2026-10-20] 登录页「测试账号快捷登录」开关（本地手工测试用）。
     # 仅在 environment != "production" 时生效；生产环境即使置为 True 也不会开放，

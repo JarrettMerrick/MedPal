@@ -78,6 +78,12 @@ class DesignFile(Base):
     content_hash = Column(String(64), nullable=True, index=True, comment="内容哈希（SHA256，去重与变更识别）")
     remark = Column(Text, nullable=True, comment="备注")
 
+    # ── [新增 2026-11-04] 来源溯源：协作需求审核通过后入的库 ──────────
+    # 文件管理只收录「审核通过」的协作需求设计文件；这两列用于追溯来源任务，
+    # 列表可直接显示「协作需求 REQ-xxx」并跳转。手动上传的文件为 NULL。
+    source_task_id = Column(Integer, nullable=True, index=True, comment="来源协作需求 ID（审核通过时写入）")
+    source_attachment_id = Column(Integer, nullable=True, comment="来源任务附件 ID")
+
     # 回收站（软删）：默认列表不展示，可恢复；彻底删除时才清理物理文件
     is_deleted = Column(Boolean, default=False, index=True, comment="是否已删除（回收站）")
     deleted_at = Column(DateTime, nullable=True, comment="删除时间")

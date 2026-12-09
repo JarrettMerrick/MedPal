@@ -172,7 +172,9 @@ const Login: React.FC = () => {
               // 阴影交由 .auth-neu 的新拟态样式统一控制（凸起 → 按压时内凹）
               style={{ fontSize: 15, fontWeight: 600 }}
             >
-              登录
+              {/* [调整 2026-11-30] 跨洋网络下登录请求有秒级延迟，只转圈会让人
+                  怀疑"是不是没点上"；补一句进行中文案，把等待说清楚 */}
+              {loading ? '正在进入…' : '登录'}
             </Button>
           </Form.Item>
         </Form>

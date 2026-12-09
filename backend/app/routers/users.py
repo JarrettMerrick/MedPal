@@ -17,7 +17,6 @@ from app.dependencies import (
 )
 from app.models.user import User
 from app.models.role import Role
-from app.models.portal_sync import PortalExternalUser
 from app.schemas.user import (
     ProfileUpdate,
     UserCreate,
@@ -96,23 +95,11 @@ def list_users(
     # 该账号不允许删除/禁用/降级（后端强制校验，此处供前端置灰按钮 + 提示文案）。
     from app.services.admin_initializer import count_super_admins
     super_admin_count = count_super_admins(db)
-    # [新增 2026-11-02] 外网映射状态：按工号批量取映射行，避免逐条查询
-    employee_ids = [u.employee_id for u in items]
-    portal_map: dict[str, bool] = {}
-    if employee_ids:
-        for row in (
-            db.query(PortalExternalUser)
-            .filter(PortalExternalUser.employee_id.in_(employee_ids))
-            .all()
-        ):
-            if row.employee_id:
-                portal_map[row.employee_id] = bool(row.is_active)
     resp_items: list[UserResponse] = []
     for u in items:
         resp = UserResponse.model_validate(u)
         # [调整 2026-10-17] 按角色集合判断是否为超管（多角色下 role 只是主角色镜像）
         resp.is_last_super_admin = (u.has_role(ROLE_SUPER_ADMIN) and super_admin_count <= 1)
-        resp.portal_enabled = portal_map.get(u.employee_id, False)
         resp_items.append(resp)
     return UserListResponse(total=total, items=resp_items, page=page, page_size=page_size)
 
@@ -356,73 +343,8 @@ def update_user_endpoint(
    return user
 
 
-@router.patch("/{employee_id}/portal-access")
-def update_portal_access(
-    employee_id: str,
-    payload: dict,
-    request: Request,
-    current_user: User = Depends(require_any_permission(PERM_USER_EDIT)),
-    db: Session = Depends(get_db),
-):
-    """开启/关闭账号的外网映射（下次基线同步时生效）。
-
-    开启只登记映射，不在内网创建外网账号；外网在下次导入 baseline 时按
-    `collab/users.json` 的 `status/initial_password` 自动开通或停用。
-    """
-    target = db.query(User).filter(User.employee_id == employee_id).first()
-    if not target:
-        raise HTTPException(status_code=404, detail="用户不存在")
-    enabled = bool(payload.get("enabled"))
-    if enabled and not target.is_active:
-        raise HTTPException(status_code=400, detail="内网账号已禁用，请先启用后再映射外网")
-
-    row = (
-        db.query(PortalExternalUser)
-        .filter(PortalExternalUser.employee_id == employee_id)
-        .first()
-    )
-    if enabled:
-        if row:
-            row.username = employee_id
-            row.display_name = target.name
-            row.department = target.department or row.department
-            row.is_active = True
-        else:
-            conflict = (
-                db.query(PortalExternalUser)
-                .filter(PortalExternalUser.username == employee_id)
-                .first()
-            )
-            if conflict:
-                raise HTTPException(status_code=400, detail="该工号已被其他外网账号映射占用")
-            row = PortalExternalUser(
-                username=employee_id,
-                employee_id=employee_id,
-                display_name=target.name,
-                department=target.department,
-                roles="designer",
-                is_active=True,
-                created_by=current_user.employee_id,
-            )
-            db.add(row)
-    elif row:
-        row.is_active = False
-
-    db.commit()
-    try:
-        record_audit(
-            db, "portal_user_mapping", current_user.employee_id,
-            detail=f"{'开启' if enabled else '关闭'}外网映射 {employee_id}",
-            target=employee_id, ip_address=get_client_ip(request),
-        )
-        db.commit()
-    except Exception:
-        logger.warning("旁路操作失败（已忽略）", exc_info=True)
-    return {
-        "employee_id": employee_id,
-        "portal_enabled": enabled,
-        "message": "已开启外网映射，下次同步自动开通账号" if enabled else "已关闭外网映射，下次同步自动停用账号",
-    }
+# [移除 2026-11-30] PATCH /{employee_id}/portal-access（外网账号映射开关）：
+# MFRP 外网协作站已下线，不再有外网账号概念。
 
 
 @router.post("/{employee_id}/reset-password")

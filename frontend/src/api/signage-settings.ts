@@ -44,17 +44,10 @@ export const getSignageCategories = async (params?: {
     return response.data;
   } catch (error) {
     console.error('获取标识分类列表失败:', error);
-    // 返回模拟数据供前端开发使用
-    return {
-      total: 5,
-      items: [
-        { id: 1, name: '科室牌', code: 'DEPT_SIGN', description: '科室名称标牌', color: '#0E7F8A', is_active: true, created_at: '2026-09-04', updated_at: '2026-09-04' },
-        { id: 2, name: '楼层索引', code: 'FLOOR_INDEX', description: '楼层导向标牌', color: '#4263EB', is_active: true, created_at: '2026-09-04', updated_at: '2026-09-04' },
-        { id: 3, name: '功能区域', code: 'FUNC_AREA', description: '功能区域标识', color: '#37B24D', is_active: true, created_at: '2026-09-04', updated_at: '2026-09-04' },
-        { id: 4, name: '安全标识', code: 'SAFETY_SIGN', description: '安全警示标识', color: '#E03131', is_active: true, created_at: '2026-09-04', updated_at: '2026-09-04' },
-        { id: 5, name: '导向标识', code: 'GUIDE_SIGN', description: '导向指引标识', color: '#F76707', is_active: true, created_at: '2026-09-04', updated_at: '2026-09-04' },
-      ],
-    };
+    // [修复 2026-11-30] 原实现返回硬编码的 5 条模拟分类：后端异常/超时/无权限时，
+    // 界面会显示看起来完全正常的假数据，用户据此创建标识记录即产生脏数据且无从察觉。
+    // 改为把错误抛给调用方，由页面统一 message.error(getErrorMessage(...)) 提示并展示空态。
+    throw error;
   }
 };
 
@@ -102,15 +95,9 @@ export const getSuppliers = async (params?: {
     return response.data;
   } catch (error) {
     console.error('获取供应商列表失败:', error);
-    // 返回模拟数据供前端开发使用
-    return {
-      total: 3,
-      items: [
-        { id: 1, name: '示例标识制作有限公司', type: 'manufacturer', contact_person: '张经理', phone: '13800138001', address: '上海市浦东新区', email: 'zhang@example.com', is_active: true, created_at: '2026-09-04', updated_at: '2026-09-04' },
-        { id: 2, name: '医疗标识厂', type: 'manufacturer', contact_person: '李经理', phone: '13800138002', address: '上海市徐汇区', email: 'li@example.com', is_active: true, created_at: '2026-09-04', updated_at: '2026-09-04' },
-        { id: 3, name: '健康标识有限公司', type: 'manufacturer', contact_person: '王经理', phone: '13800138003', address: '上海市静安区', email: 'wang@example.com', is_active: true, created_at: '2026-09-04', updated_at: '2026-09-04' },
-      ],
-    };
+    // [修复 2026-11-30] 原实现返回 3 条假供应商（含虚构电话/邮箱），
+    // 生产环境接口异常时会被误认为真实数据。改为向上抛错。
+    throw error;
   }
 };
 
@@ -153,14 +140,9 @@ export const getActiveSignageCategories = async (): Promise<SignageCategory[]> =
     return response.data;
   } catch (error) {
     console.error('获取启用的标识分类列表失败:', error);
-    // 返回模拟数据
-    return [
-      { id: 1, name: '科室牌', code: 'DEPT_SIGN', description: '科室名称标牌', color: '#0E7F8A', is_active: true, created_at: '2026-09-04T00:00:00', updated_at: '2026-09-04T00:00:00' },
-      { id: 2, name: '楼层索引', code: 'FLOOR_INDEX', description: '楼层导向标牌', color: '#4263EB', is_active: true, created_at: '2026-09-04T00:00:00', updated_at: '2026-09-04T00:00:00' },
-      { id: 3, name: '功能区域', code: 'FUNC_AREA', description: '功能区域标识', color: '#37B24D', is_active: true, created_at: '2026-09-04T00:00:00', updated_at: '2026-09-04T00:00:00' },
-      { id: 4, name: '安全标识', code: 'SAFETY_SIGN', description: '安全警示标识', color: '#E03131', is_active: true, created_at: '2026-09-04T00:00:00', updated_at: '2026-09-04T00:00:00' },
-      { id: 5, name: '导向标识', code: 'GUIDE_SIGN', description: '导向指引标识', color: '#F76707', is_active: true, created_at: '2026-09-04T00:00:00', updated_at: '2026-09-04T00:00:00' },
-    ];
+    // [修复 2026-11-30] 原实现返回 5 条假分类，会使「新建标识」下拉出现不存在的分类。
+    // 改为向上抛错，由页面提示加载失败并禁用下拉。
+    throw error;
   }
 };
 
@@ -171,11 +153,8 @@ export const getActiveSuppliers = async (): Promise<Supplier[]> => {
     return response.data;
   } catch (error) {
     console.error('获取启用的供应商列表失败:', error);
-    // 返回模拟数据
-    return [
-      { id: 1, name: '示例标识制作有限公司', type: 'manufacturer', contact_person: '张经理', phone: '13800138001', address: '上海市浦东新区', email: 'zhang@example.com', is_active: true, created_at: '2026-09-04T00:00:00', updated_at: '2026-09-04T00:00:00' },
-      { id: 2, name: '医疗标识厂', type: 'manufacturer', contact_person: '李经理', phone: '13800138002', address: '上海市徐汇区', email: 'li@example.com', is_active: true, created_at: '2026-09-04T00:00:00', updated_at: '2026-09-04T00:00:00' },
-      { id: 3, name: '健康标识有限公司', type: 'manufacturer', contact_person: '王经理', phone: '13800138003', address: '上海市静安区', email: 'wang@example.com', is_active: true, created_at: '2026-09-04T00:00:00', updated_at: '2026-09-04T00:00:00' },
-    ];
+    // [修复 2026-11-30] 原实现返回 3 条假供应商，会使采购单录入到不存在的供应商。
+    // 改为向上抛错。
+    throw error;
   }
 };

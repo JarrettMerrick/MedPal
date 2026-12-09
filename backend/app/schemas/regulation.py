@@ -82,8 +82,26 @@ class RegulationBase(BaseModel):
     content: Optional[str] = None
 
 
+class RegulationFileOut(BaseModel):
+    """[新增 2026-11-04] 制度关联的文件库文件（引用式，不复制）"""
+
+    id: int
+    file_id: int
+    note: Optional[str] = None
+    # 文件库侧快照字段，便于前端直接渲染；文件被删时为 None
+    name: Optional[str] = None
+    file_ext: Optional[str] = None
+    file_size: Optional[int] = None
+    is_deleted: Optional[bool] = None
+
+    model_config = {"from_attributes": True}
+
+
 class RegulationCreate(RegulationBase):
-    pass
+    # [新增 2026-11-04] 关联的制度设计文件 ID 列表（可为空）
+    file_ids: Optional[list[int]] = None
+    # [新增 2026-11-05] 制度来源人工号（必填）：新增后由该账号审核确认
+    source_user_id: str
 
 
 class RegulationUpdate(BaseModel):
@@ -92,6 +110,25 @@ class RegulationUpdate(BaseModel):
     category_name: Optional[str] = None
     version: Optional[str] = None
     content: Optional[str] = None
+    # [新增 2026-11-04] 传数组 = 覆盖式同步关联文件；不传 = 不改动
+    file_ids: Optional[list[int]] = None
+    # [新增 2026-11-05] 修改制度时同样必须指定制度来源人
+    source_user_id: str
+
+
+class RegulationReviewIn(BaseModel):
+    """[新增 2026-11-05] 制度来源人审核入参：approve 通过 / reject 驳回。"""
+
+    decision: str
+    comment: Optional[str] = None
+
+    @field_validator('decision')
+    @classmethod
+    def validate_decision(cls, v):
+        value = (v or '').strip().lower()
+        if value not in ('approve', 'reject'):
+            raise ValueError('审核结论必须为 approve 或 reject')
+        return value
 
 
 class RegulationOut(RegulationBase):
@@ -100,6 +137,16 @@ class RegulationOut(RegulationBase):
     updated_by: Optional[str] = None
     created_at: Optional[datetime] = None
     updated_at: Optional[datetime] = None
+    # [新增 2026-11-05] 制度来源与审核状态
+    creator_id: Optional[str] = None
+    source_user_id: Optional[str] = None
+    source_name: Optional[str] = None
+    review_status: Optional[str] = None
+    reviewed_by: Optional[str] = None
+    reviewed_at: Optional[datetime] = None
+    review_comment: Optional[str] = None
+    # [新增 2026-11-04] 关联文件（列表页也返回，便于显示"含 N 个文件"）
+    files: list[RegulationFileOut] = []
 
     model_config = {"from_attributes": True}
 

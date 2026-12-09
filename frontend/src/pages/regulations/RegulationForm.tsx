@@ -6,14 +6,26 @@
  * [改进] useState → Ant Design Form，手写类别弹窗 → Modal
  */
 
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { useNavigate, useParams, useLocation } from 'react-router-dom';
-import { Form, Input, Select, Button, Modal, Card, Space, App, Flex, theme } from 'antd';
-import { getRegulation, createRegulation, updateRegulation, getCategories, createCategory, updateCategory, deleteCategory } from '../../api/regulations';
-import type { RegulationCategory } from '../../types/regulation';
+import { Alert, Form, Input, Select, Button, Modal, Card, Space, App, Flex, theme, List, Typography, Tag } from 'antd';
+import { DeleteOutlined, LinkOutlined } from '@ant-design/icons';
+import {
+  createCategory, createRegulation, deleteCategory, getCategories, getRegulation,
+  getRegulationSourceOptions, updateCategory, updateRegulation,
+} from '../../api/regulations';
+import type { RegulationCategory, RegulationReviewStatus, RegulationSourceOption } from '../../types/regulation';
+import { getErrorMessage } from '../../utils/format';
 import RichTextEditor from '../../components/RichTextEditor';
+// [新增 2026-11-05] 关联 PDF 时不再要求富文本
+import { isPdfExt } from '../../utils/regulationFile';
 import PageContainer from '../../components/PageContainer';
 import PageHeader from '../../components/PageHeader';
+// [新增 2026-11-04] 制度关联文件管理中的制度设计文件（引用式，不复制）
+import TaskFilePicker from '../../components/TaskFilePicker';
+import type { PickedFile } from '../../components/TaskFilePicker';
+
+const { Text } = Typography;
 
 const { useToken } = theme;
 
@@ -23,6 +35,8 @@ interface RegulationFormValues {
   category_id?: number;
   version?: string;
   content?: string;
+  /** [新增 2026-11-05] 制度来源人工号（必填） */
+  source_user_id: string;
 }
 
 const RegulationForm: React.FC = () => {
@@ -47,12 +61,47 @@ const RegulationForm: React.FC = () => {
   const [editingCatId, setEditingCatId] = useState<number | null>(null);
   const [editingCatName, setEditingCatName] = useState('');
   const [editingCatCode, setEditingCatCode] = useState('');
+  // [新增 2026-11-04] 关联的制度设计文件（保存时提交 file_ids）
+  const [linkedFiles, setLinkedFiles] = useState<PickedFile[]>([]);
+  const [filePickerOpen, setFilePickerOpen] = useState(false);
+  // [新增 2026-11-05] 制度来源人选项 + 当前制度的审核状态（待审核时禁止修改）
+  const [sourceOptions, setSourceOptions] = useState<RegulationSourceOption[]>([]);
+  const [sourceLoading, setSourceLoading] = useState(false);
+  const [reviewStatus, setReviewStatus] = useState<RegulationReviewStatus | null>(null);
+  // 当前制度的来源人：选项列表未必包含它（超出首批 100 条），单独保留用于回显
+  const [currentSource, setCurrentSource] = useState<RegulationSourceOption | null>(null);
+  const sourceSearchTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const fetchCategories = async () => {
     try { setCategories(await getCategories()); } catch { /* ignore */ }
   };
 
   useEffect(() => { fetchCategories(); }, []);
+
+  const fetchSourceOptions = async (keyword?: string) => {
+    setSourceLoading(true);
+    try {
+      setSourceOptions(await getRegulationSourceOptions(keyword));
+    } catch {
+      // 下拉选项失败不阻断表单，用户仍可重试搜索
+      setSourceOptions([]);
+    } finally {
+      setSourceLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    fetchSourceOptions();
+    return () => {
+      if (sourceSearchTimer.current) clearTimeout(sourceSearchTimer.current);
+    };
+  }, []);
+
+  /** 搜索制度来源人：300ms 防抖，避免输入每个字都打一次接口 */
+  const handleSourceSearch = (keyword: string) => {
+    if (sourceSearchTimer.current) clearTimeout(sourceSearchTimer.current);
+    sourceSearchTimer.current = setTimeout(() => { fetchSourceOptions(keyword.trim() || undefined); }, 300);
+  };
 
   useEffect(() => {
     if (isEdit && id) {
@@ -62,7 +111,21 @@ const RegulationForm: React.FC = () => {
           category_id: res.category_id || undefined,
           version: res.version || '',
           content: res.content || '',
+          source_user_id: res.source_user_id || undefined,
         });
+        setReviewStatus((res.review_status as RegulationReviewStatus) || 'approved');
+        setCurrentSource(res.source_user_id ? {
+          employee_id: res.source_user_id,
+          name: res.source_name || res.source_user_id,
+          department: '',
+        } : null);
+        // [新增 2026-11-04] 回显已关联的文件
+        setLinkedFiles((res.files || []).map((row) => ({
+          id: row.file_id,
+          name: row.name || `文件 #${row.file_id}`,
+          file_ext: row.file_ext ?? null,
+          is_deleted: row.is_deleted ?? false,
+        })));
       });
     }
   }, [id, isEdit, form]);
@@ -70,18 +133,41 @@ const RegulationForm: React.FC = () => {
   const handleSave = async (values: RegulationFormValues) => {
     setSaving(true);
     try {
-      const data: Record<string, unknown> = { ...values, category_id: values.category_id || null, version: values.version?.trim() || null, content: values.content?.trim() || null };
+      const data: Record<string, unknown> = {
+        ...values,
+        category_id: values.category_id || null,
+        version: values.version?.trim() || null,
+        content: values.content?.trim() || null,
+        // [新增 2026-11-04] 覆盖式同步关联文件（空数组 = 清空关联）
+        file_ids: linkedFiles.map((item) => item.id),
+      };
       if (values.category_id) {
         const cat = categories.find((c) => c.id === values.category_id);
         data.category_name = cat?.name || null;
       }
       if (isEdit && id) await updateRegulation(Number(id), data);
       else await createRegulation(data);
-      message.success(isEdit ? '修改成功' : '创建成功');
+      message.success(
+        isEdit
+          ? (reviewStatus === 'rejected' ? '已重新提交，待制度来源人确认后发布' : '修改成功')
+          : '已提交，待制度来源人审核确认后发布',
+      );
       navigate(returnTo || '/regulations');
-    } catch { message.error('保存失败'); }
+    } catch (err) { message.error(getErrorMessage(err, '保存失败')); }
     finally { setSaving(false); }
   };
+
+  // [新增 2026-11-05] 来源人下拉选项：合并「当前制度的来源人」，避免超出首批选项时回显成工号
+  const sourceSelectOptions = (() => {
+    const map = new Map(sourceOptions.map((item) => [item.employee_id, item]));
+    if (currentSource && !map.has(currentSource.employee_id)) {
+      map.set(currentSource.employee_id, currentSource);
+    }
+    return Array.from(map.values()).map((item) => ({
+      value: item.employee_id,
+      label: `${item.name}（${item.employee_id}）${item.department ? ` · ${item.department}` : ''}`,
+    }));
+  })();
 
   const handleAddCategory = async () => {
     if (!newCatName.trim()) { message.warning('请输入类别名称'); return; }
@@ -121,6 +207,20 @@ const RegulationForm: React.FC = () => {
 
   const handleCancelEdit = () => setEditingCatId(null);
 
+  // [新增 2026-11-05] 是否已关联 PDF：有 PDF 时正文以 PDF 为准，富文本不再必填
+  // 回收站里的 PDF 不算（后端同样不计入），避免富文本被隐藏却又保存失败
+  const hasPdf = linkedFiles.some(
+    (item) => !item.is_deleted && (isPdfExt(item.file_ext) || isPdfExt(item.name)),
+  );
+
+  /** 富文本是否为空（编辑器空内容常为 `<p><br></p>`，不能只看字符串长度） */
+  const validateContent = (_: unknown, value?: string) => {
+    const text = String(value || '').replace(/<[^>]*>/g, '').replace(/&nbsp;/g, ' ').trim();
+    return text
+      ? Promise.resolve()
+      : Promise.reject(new Error('未关联 PDF 制度文件时必须填写制度内容'));
+  };
+
   return (
     <PageContainer maxWidth={800}>
       <PageHeader
@@ -129,6 +229,16 @@ const RegulationForm: React.FC = () => {
       />
 
       <Card>
+        {/* [新增 2026-11-05] 待审核制度不可修改：来源人确认通过后才解锁 */}
+        {reviewStatus === 'pending' && (
+          <Alert
+            type="warning"
+            showIcon
+            style={{ marginBottom: 16 }}
+            message="该制度待制度来源人审核确认"
+            description="审核通过后才会发布，届时才可继续修改。"
+          />
+        )}
         <Form form={form} layout="vertical" onFinish={handleSave}>
           <Form.Item name="name" label="制度名称" rules={[{ required: true, message: '请输入制度名称' }]}>
             <Input placeholder="请输入制度名称" />
@@ -158,17 +268,100 @@ const RegulationForm: React.FC = () => {
             </Form.Item>
           </Form.Item>
 
+          {/* [新增 2026-11-05] 制度来源人（必填）：新增后由其审核确认，确认通过才发布 */}
+          <Form.Item
+            name="source_user_id"
+            label="制度来源"
+            rules={[{ required: true, message: '请选择制度来源人' }]}
+            extra="制度来源人对制度内容负责：新增后需由其审核确认，确认通过后才会发布并可修改"
+          >
+            <Select
+              showSearch
+              allowClear
+              placeholder="搜索工号或姓名"
+              filterOption={false}
+              onSearch={handleSourceSearch}
+              loading={sourceLoading}
+              options={sourceSelectOptions}
+            />
+          </Form.Item>
+
           {/* [移除] 版本号由后端自动生成（V{次数}_{类别代码}_{年月日}），前端不再手动输入 */}
-          <Form.Item name="content" label="制度内容">
-            <RichTextEditor placeholder="请输入制度内容，支持从Word粘贴表格、图片等内容..." />
+          {/* [新增 2026-11-05] 有 PDF 时以 PDF 为准，不再要求/展示富文本；无 PDF 时富文本必填 */}
+          {hasPdf ? (
+            <Alert
+              type="info"
+              showIcon
+              style={{ marginBottom: 16 }}
+              message="制度内容以 PDF 文件为准"
+              description="已关联 PDF 制度文件：上墙制度页直接展示该 PDF 的首页截图，无需再填写富文本内容。"
+            />
+          ) : (
+            <Form.Item name="content" label="制度内容" rules={[{ validator: validateContent }]}>
+              <RichTextEditor placeholder="请输入制度内容，支持从Word粘贴表格、图片等内容..." />
+            </Form.Item>
+          )}
+
+          {/* [新增 2026-11-04] 关联制度设计文件：从文件管理里引用，磁盘不复制 */}
+          <Form.Item label="关联制度文件">
+            <Space direction="vertical" style={{ width: '100%' }} size={8}>
+              <Button icon={<LinkOutlined />} onClick={() => setFilePickerOpen(true)}>
+                从文件管理关联设计文件
+              </Button>
+              {linkedFiles.length === 0 ? (
+                <Text type="secondary" style={{ fontSize: 12 }}>
+                  暂无关联文件（可关联制度牌、制度手册等设计源文件）
+                </Text>
+              ) : (
+                <List
+                  size="small"
+                  dataSource={linkedFiles}
+                  renderItem={(item) => (
+                    <List.Item
+                      actions={[
+                        <Button
+                          key="remove"
+                          type="link"
+                          danger
+                          size="small"
+                          icon={<DeleteOutlined />}
+                          onClick={() => setLinkedFiles((prev) => prev.filter((row) => row.id !== item.id))}
+                        >
+                          移除
+                        </Button>,
+                      ]}
+                    >
+                      <Space size={8} wrap>
+                        <Text>{item.name}</Text>
+                        <Tag>文件库</Tag>
+                        {(isPdfExt(item.file_ext) || isPdfExt(item.name)) && <Tag color="red">PDF</Tag>}
+                        {item.is_deleted && <Tag color="orange">已进回收站</Tag>}
+                      </Space>
+                    </List.Item>
+                  )}
+                />
+              )}
+            </Space>
           </Form.Item>
 
           <Flex justify="flex-end" gap={12} style={{ paddingTop: 16, borderTop: `1px solid ${token.colorBorderSecondary}` }}>
             <Button onClick={() => navigate(returnTo || '/regulations')}>取消</Button>
-            <Button type="primary" htmlType="submit" loading={saving}>保存</Button>
+            <Button type="primary" htmlType="submit" loading={saving} disabled={reviewStatus === 'pending'}>保存</Button>
           </Flex>
         </Form>
       </Card>
+
+      {/* [新增 2026-11-04] 文件库选择器：复用协作需求的关联文件选择组件 */}
+      <TaskFilePicker
+        open={filePickerOpen}
+        title="从文件管理关联制度文件"
+        excludeIds={linkedFiles.map((item) => item.id)}
+        onCancel={() => setFilePickerOpen(false)}
+        onOk={(files) => {
+          setLinkedFiles((prev) => [...prev, ...files]);
+          setFilePickerOpen(false);
+        }}
+      />
 
       {/* 类别管理弹窗：新增（名称+代码）+ 列表（编辑/删除） */}
       <Modal

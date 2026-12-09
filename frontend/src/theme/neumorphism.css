@@ -121,10 +121,33 @@
 }
 
 /* 表单校验错误态：保留错误色描边语义（可访问性优先于风格纯粹） */
+/* [修复 2026-12-09] 红框必须**只画一层**。
+   原选择器同时包含 `.ant-input` 与 `.ant-input-affix-wrapper`，而带前后缀的输入框
+   （如登录页/改密弹窗的 Input.Password：span.ant-input-affix-wrapper > input.ant-input）
+   会把内外两层**同时命中**，各画一圈 1.5px 红环 —— 视觉上就是「双红框」。
+   上方第 73 行的内层重置权重相同（0,3,0）却位置更靠前，因而被这条错误态规则静默覆盖。
+   现将红框统一收敛到**最外层控件**：外层画环，内层显式压平（见下一条规则）。 */
 [data-ui-style='neu'] .ant-form-item-has-error .ant-input,
 [data-ui-style='neu'] .ant-form-item-has-error .ant-input-affix-wrapper,
-[data-ui-style='neu'] .ant-form-item-has-error .ant-select-selector {
+[data-ui-style='neu'] .ant-form-item-has-error .ant-input-number,
+[data-ui-style='neu'] .ant-form-item-has-error .ant-input-number-affix-wrapper,
+[data-ui-style='neu'] .ant-form-item-has-error .ant-picker {
   box-shadow: var(--neu-inset-sm), 0 0 0 1.5px var(--danger) !important;
+}
+/* 下拉/级联/树选择：基础样式写的是
+     [data-ui-style] .ant-select:not(.ant-select-customize-input) .ant-select-selector
+   `:not()` 内的类同样计入权重，使基础规则达到 0,4,0 —— 高于普通错误态规则的 0,3,0，
+   于是错误红框被静默吃掉（表现为「必填校验失败，下拉框却毫无提示」）。
+   这里补上 .ant-select 一级把权重拉到 0,4,0，靠「错误态规则位置更靠后」取胜。 */
+[data-ui-style='neu'] .ant-form-item-has-error .ant-select .ant-select-selector {
+  box-shadow: var(--neu-inset-sm), 0 0 0 1.5px var(--danger) !important;
+}
+/* 红框的下沉层：带前后缀的输入框/数字框内嵌控件不再重复描边（权重 0,4,0 > 上一条 0,3,0） */
+[data-ui-style='neu'] .ant-form-item-has-error .ant-input-affix-wrapper .ant-input,
+[data-ui-style='neu'] .ant-form-item-has-error .ant-input-affix-wrapper .ant-input-number,
+[data-ui-style='neu'] .ant-form-item-has-error .ant-input-number-affix-wrapper .ant-input-number,
+[data-ui-style='neu'] .ant-form-item-has-error .ant-input-number-affix-wrapper .ant-input-number-input {
+  box-shadow: none !important;
 }
 
 /* ==================== 3. 按钮 ==================== */
@@ -349,6 +372,12 @@
   border-radius: var(--radius-card);
   background: var(--neu-bg);
   box-shadow: var(--neu-raised-md);
+}
+/* [修复 2026-11-04] 浮层底色改为浅色拟物底后，antd 默认的白色提示文字几乎不可见。
+   Tooltip 是唯一需要显式改色的浮层（Dropdown / Popover / Select 本就继承深色文字）。 */
+[data-ui-style='neu'] .ant-tooltip-inner,
+[data-ui-style='neu'] .ant-tooltip-inner * {
+  color: var(--text-1);
 }
 [data-ui-style='neu'] .ant-dropdown-menu-item,
 [data-ui-style='neu'] .ant-select-item {

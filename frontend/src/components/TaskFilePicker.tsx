@@ -25,6 +25,10 @@ const { Text } = Typography;
 export interface PickedFile {
   id: number;
   name: string;
+  /** [新增 2026-11-05] 文件扩展名（含点小写），供调用方判别 PDF 等类型 */
+  file_ext?: string | null;
+  /** [新增 2026-11-05] 文件是否已进回收站（回显历史关联时用） */
+  is_deleted?: boolean | null;
 }
 
 interface TaskFilePickerProps {
@@ -52,6 +56,8 @@ const TaskFilePicker: React.FC<TaskFilePickerProps> = ({
   const [selected, setSelected] = useState<number[]>([]);
   // 选中文件的显示名：跨页选择时，上一页的行不在当前 items 里，必须自己记住名字
   const [selectedNames, setSelectedNames] = useState<Record<number, string>>({});
+  // [新增 2026-11-05] 同理会记住扩展名（跨页后仍能判别 PDF）
+  const [selectedExts, setSelectedExts] = useState<Record<number, string | null>>({});
 
   const load = useCallback(async (nextPage = page, nextSize = pageSize) => {
     setLoading(true);
@@ -77,6 +83,7 @@ const TaskFilePicker: React.FC<TaskFilePickerProps> = ({
     if (open) {
       setSelected([]);
       setSelectedNames({});
+      setSelectedExts({});
       load(1, pageSize);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -128,7 +135,11 @@ const TaskFilePicker: React.FC<TaskFilePickerProps> = ({
       okText={selected.length ? `关联所选（${selected.length}）` : '关联所选'}
       okButtonProps={{ disabled: selected.length === 0 }}
       confirmLoading={confirmLoading}
-      onOk={() => onOk(selected.map((id) => ({ id, name: selectedNames[id] || `文件 #${id}` })))}
+      onOk={() => onOk(selected.map((id) => ({
+        id,
+        name: selectedNames[id] || `文件 #${id}`,
+        file_ext: selectedExts[id] ?? null,
+      })))}
       // [修复 2026-10-20] antd 5.25+ 用 destroyOnHidden 取代已废弃的 destroyOnHidden
       destroyOnHidden
     >
@@ -171,6 +182,14 @@ const TaskFilePicker: React.FC<TaskFilePickerProps> = ({
               ids.forEach((id) => {
                 const hit = items.find((item) => item.id === id);
                 next[id] = hit?.name || prev[id] || `文件 #${id}`;
+              });
+              return next;
+            });
+            setSelectedExts((prev) => {
+              const next: Record<number, string | null> = {};
+              ids.forEach((id) => {
+                const hit = items.find((item) => item.id === id);
+                next[id] = hit ? (hit.file_ext ?? null) : (prev[id] ?? null);
               });
               return next;
             });

@@ -22,9 +22,9 @@ from typing import Any
 from sqlalchemy.orm import Session, joinedload
 
 from app.dependencies import ROLE_SUPER_ADMIN
-from app.models.portal_sync import PortalExternalUser
 from app.models.role import Role
 from app.models.user import User
+# [移除 2026-11-30] 外网账号映射相关导入：MFRP 外网协作站下线。
 
 logger = logging.getLogger(__name__)
 
@@ -42,7 +42,6 @@ ISSUE_LABELS = {
     "no_permission": "无任何权限点",
     "permission_too_few": "权限点过少，菜单可能大面积不可见",
     "scope_all_but_no_read": "范围为所有科室但无任何查看类权限",
-    "portal_role_empty": "有外网账号映射但未配置公网角色",
 }
 
 
@@ -82,7 +81,6 @@ def _collect_issues(
     roles: list[Role],
     permissions: list[str],
     scope: str,
-    portal_user: PortalExternalUser | None,
 ) -> list[str]:
     """汇总该账号的异常项编码（空列表表示配置正常）。"""
     issues: list[str] = []
@@ -104,9 +102,6 @@ def _collect_issues(
     if scope == "all" and not any(name.endswith(".view") for name in permissions):
         issues.append("scope_all_but_no_read")
 
-    if portal_user is not None and not (portal_user.roles or "").strip():
-        issues.append("portal_role_empty")
-
     return issues
 
 
@@ -114,7 +109,7 @@ def build_account_permission_report(db: Session) -> list[dict[str, Any]]:
     """生成账号权限现状报告（逐账号一行）。
 
     返回按工号排序的列表，每项包含账号基本信息、生效角色、权限点、
-    数据范围、外网账号对照与异常项编码。
+    数据范围与异常项编码。
     """
     users = (
         db.query(User)
@@ -122,19 +117,13 @@ def build_account_permission_report(db: Session) -> list[dict[str, Any]]:
         .order_by(User.employee_id)
         .all()
     )
-    portal_map = {
-        row.employee_id: row
-        for row in db.query(PortalExternalUser).all()
-        if row.employee_id
-    }
 
     report: list[dict[str, Any]] = []
     for user in users:
         roles = _effective_roles(user)
         permissions = _permission_names(roles)
         scope = _department_scope(roles)
-        portal_user = portal_map.get(user.employee_id)
-        issues = _collect_issues(user, roles, permissions, scope, portal_user)
+        issues = _collect_issues(user, roles, permissions, scope)
 
         report.append(
             {
@@ -149,10 +138,6 @@ def build_account_permission_report(db: Session) -> list[dict[str, Any]]:
                 "permission_names": permissions,
                 "department_scope": scope,
                 "department_scope_label": _SCOPE_LABELS.get(scope, scope),
-                "has_portal_account": portal_user is not None,
-                "portal_username": portal_user.username if portal_user else "",
-                "portal_roles": portal_user.roles if portal_user else "",
-                "portal_active": bool(portal_user.is_active) if portal_user else False,
                 "issues": issues,
                 "issue_labels": [ISSUE_LABELS[code] for code in issues],
             }
@@ -169,6 +154,5 @@ def summarize_report(report: list[dict[str, Any]]) -> dict[str, Any]:
     return {
         "total": len(report),
         "inactive": sum(1 for item in report if not item["is_active"]),
-        "with_portal_account": sum(1 for item in report if item["has_portal_account"]),
         "issue_counts": counters,
     }

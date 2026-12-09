@@ -4,9 +4,9 @@
 """构建版本信息（`GIT-08` 的唯一事实源）。
 
 约定：
-  - 包清单 `frontend/package.json` 存**纯 semver**（如 `1.4.3`），必须是合法 semver，
+  - 包清单 `frontend/package.json` 存**纯 semver**（如 `1.6.0`），必须是合法 semver，
     否则 `npm version` / `npm ci` 会直接报错；
-  - 本文件存**完整版本戳** `大版本号:MMDDHHMM`（如 `1.4.3:11031056`），
+  - 本文件存**完整版本戳** `大版本号:MMDDHHMM`（如 `1.6.0:11301405`），
     供运行时暴露与线上排查使用；
   - 运行时经 `/api/health` 的 `buildStamp` 字段暴露，运维可直接确认
     「这台机器跑的是哪个构建」；
@@ -17,10 +17,35 @@
 """
 
 # 纯 semver，必须与 frontend/package.json 的 version 一致
-APP_VERSION = "1.4.3"
+# [升级 2026-11-30] 1.5.0 → 1.6.0：MFRP 外网协作站与标识采集包导入整体下线（功能移除）
+#                   + 安全加固（随机超管初始口令、生产关闭接口文档与免密快捷登录、
+#                   限流不再采信可伪造的 X-Forwarded-For、上传归属校验 fail-closed）
+# [历史] [升级 2026-11-04] 1.4.3 → 1.5.0：协作需求流程重构（逐份审核）+ 制度关联文件 + 文件查看权限细分
+APP_VERSION = "1.6.0"
 
 # 构建时间戳 MMDDHHMM（月日时分），每次交付前刷新
-_BUILD_TIME = "11031135"
+# [刷新 2026-12-09 15:52] 表单校验错误态样式修复：一个控件只画一圈红框
+#   （外层 affix 容器与内层 input 不再各画一圈「双红框」；同时补回被基础规则
+#   权重压掉的 Select / DatePicker / InputNumber 错误描边）。
+# [历史] [刷新 2026-12-09 10:02] 菜单文案调整：「制度查询」更名为「上墙制度」
+#   （菜单入口、页面标题、表单说明、README 菜单结构同步；路由 /regulations、
+#   权限点 regulation.view 与功能开关 regulation 均未变动，仅改展示文案）。
+# [历史] [刷新 2026-11-30 14:46] 登录体验优化：
+#   - index.html 内联启动画面（品牌青蓝底 + 心搏圆环 + ECG 循环光带），
+#     覆盖海外服务器跨洋拉取主包期间的白屏；8 秒未就绪自动浮出网络提示；
+#   - 登录 / 注册页入场分段上浮（staggered reveal），尊重
+#     prefers-reduced-motion；登录按钮等待态显示「正在进入…」。
+# [历史] [刷新 2026-11-30 14:32] 令牌安全加固：
+#   - 新增 SecurityHeadersMiddleware：CSP（先以 Report-Only 灰度）、nosniff、
+#     X-Frame-Options、Referrer-Policy、Permissions-Policy，HTTPS 下追加 HSTS；
+#   - refresh token 引入令牌家族（`fam` 声明）+ 重用检测：检测到已轮换令牌在
+#     宽限期外被再次使用时吊销整个家族，并写入 token_reuse_detected 审计。
+# [历史] [刷新 2026-11-30] 1.6.0 发布：MFRP 外网协作站同步与标识采集包导入整体下线
+# （后端路由/服务/模型、前端页面与接口、7 张表、功能开关 mfrp、外网账号映射与
+# 外网可见标记入口）；安全加固（随机超管初始口令、生产关闭接口文档与免密快捷登录、
+# 限流不再采信可伪造的 X-Forwarded-For、上传归属校验 fail-closed、容器非 root、
+# 日志轮转）；新增 404 页面；移除前端接口失败时的模拟数据兜底。
+_BUILD_TIME = "12091552"
 
 # 完整版本戳：大版本号:MMDDHHMM
 BUILD_STAMP = f"{APP_VERSION}:{_BUILD_TIME}"

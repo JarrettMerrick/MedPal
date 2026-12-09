@@ -34,7 +34,8 @@ from app.models.task import (
     ACTIVE_STATUSES, ALLOWED_TRANSITIONS, ALL_STATUSES, MEMBER_ROLE_APPLICANT,
     MEMBER_ROLE_RELATED, STATUS_CANCELLED, STATUS_COPY_CHECK, STATUS_DESIGNING,
     STATUS_INSTALLED, STATUS_LABELS, STATUS_PENDING_PURCHASE, STATUS_PURCHASING,
-    STATUS_QUEUED, STATUS_REVIEWING, TERMINAL_STATUSES, TRANSITION_ACTIONS,
+    STATUS_QUEUED, STATUS_REVIEWING, STATUS_REVISING, STATUS_TO_CONFIRM,
+    TERMINAL_STATUSES, TRANSITION_ACTIONS,
     TASK_ATTACHMENT_EXTENSIONS, TASK_ATTACHMENT_MAX_COUNT, TASK_TYPE_LABELS,
     DesignTask, DesignTaskAttachment, DesignTaskInstallItem, DesignTaskMember,
     DesignTaskPurchaseItem, DesignTaskTimeline,
@@ -61,7 +62,28 @@ MAX_MEMBER_COUNT = 50       # 单任务关联账号上限
 # [新增 2026-10-20] 「提交审核」时可上传审核聊天截图（可选），与普通附件分开存、分开展示。
 ATTACHMENT_PURPOSE_ATTACHMENT = "attachment"
 ATTACHMENT_PURPOSE_REVIEW_SHOT = "review_shot"
-ATTACHMENT_PURPOSES = (ATTACHMENT_PURPOSE_ATTACHMENT, ATTACHMENT_PURPOSE_REVIEW_SHOT)
+ATTACHMENT_PURPOSE_DESIGN_FILE = "design_file"  # [新增 2026-11-03] 设计文件
+ATTACHMENT_PURPOSE_ACCEPTANCE = "acceptance_image"  # [新增 2026-11-03] 验收图片
+ATTACHMENT_PURPOSES = (
+    ATTACHMENT_PURPOSE_ATTACHMENT, ATTACHMENT_PURPOSE_REVIEW_SHOT,
+    ATTACHMENT_PURPOSE_DESIGN_FILE, ATTACHMENT_PURPOSE_ACCEPTANCE,
+)
+# 验收图片只接受图片
+ACCEPTANCE_IMAGE_EXTENSIONS = {".jpg", ".jpeg", ".png", ".webp"}
+
+# ── [新增 2026-11-04] 设计文件逐份审核状态 ────────────────────────────
+REVIEW_STATUS_PENDING = "pending"    # 待审核（上传后默认）
+REVIEW_STATUS_APPROVED = "approved"  # 已通过（此时才登记进文件管理）
+REVIEW_STATUS_REJECTED = "rejected"  # 已退回（保留 90 天后压缩、365 天后清理）
+REVIEW_STATUS_LABELS = {
+    REVIEW_STATUS_PENDING: "待审核",
+    REVIEW_STATUS_APPROVED: "已通过",
+    REVIEW_STATUS_REJECTED: "已退回",
+}
+# 退回文件保留策略
+REJECTED_IMAGE_KEEP_DAYS = 90     # 满 90 天：压缩为 ≤1MB 的图片/缩略图
+REJECTED_PURGE_DAYS = 365         # 满 365 天：删除物理文件，仅保留审核历史
+REJECTED_COMPRESS_MAX_BYTES = 1024 * 1024  # 1MB
 # 审核截图只接受图片（聊天截图），避免把 PDF/ZIP 混进截图区
 REVIEW_SHOT_EXTENSIONS = {".jpg", ".jpeg", ".png", ".webp"}
 
@@ -109,7 +131,7 @@ def _validate_owner(db: Session, owner_id: str | None, default_to: str | None = 
 
 
 def _validate_task_type(value: str | None) -> str | None:
-    """校验任务类型：必须是四个既定类型之一；留空表示未指定（兼容存量任务）。"""
+    """校验需求类型：必须是四个既定类型之一；留空表示未指定（兼容存量任务）。"""
     from app.models.task import TASK_TYPES, TASK_TYPE_LABELS
 
     text = (value or "").strip()
@@ -118,7 +140,7 @@ def _validate_task_type(value: str | None) -> str | None:
     if text not in TASK_TYPES:
         raise HTTPException(
             status_code=400,
-            detail=f"未知的任务类型：{text}（可选：{'、'.join(TASK_TYPE_LABELS[t] for t in TASK_TYPES)}）",
+            detail=f"未知的需求类型：{text}（可选：{'、'.join(TASK_TYPE_LABELS[t] for t in TASK_TYPES)}）",
         )
     return text
 
@@ -250,6 +272,11 @@ def _task_base_dict(
         "purchase_no": task.purchase_no,
         "purchase_owner": task.purchase_owner,
         "purchase_owner_name": names.get(task.purchase_owner or "", task.purchase_owner),
+        "material_req_no": task.material_req_no,
+        "pr_no": task.pr_no,
+        "supplier_name": task.supplier_name,
+        "supplier_contact": task.supplier_contact,
+        "supplier_phone": task.supplier_phone,
         "cancel_reason": task.cancel_reason,
         "cancelled_by": task.cancelled_by,
         "updated_at": task.updated_at.isoformat() if task.updated_at else None,
@@ -323,10 +350,20 @@ def task_to_dict(
             "source": getattr(a, "source", "manual") or "manual",
             "external_uploader": getattr(a, "external_uploader", None),
             "external_visible": bool(getattr(a, "external_visible", False)),
+            # [新增 2026-11-04] 设计文件逐份审核状态（非设计文件为 None）
+            "review_status": getattr(a, "review_status", None),
+            "review_status_label": REVIEW_STATUS_LABELS.get(getattr(a, "review_status", None) or ""),
+            "review_remark": getattr(a, "review_remark", None),
+            "review_round": getattr(a, "review_round", None),
+            "reviewed_at": (
+                a.reviewed_at.isoformat() if getattr(a, "reviewed_at", None) else None
+            ),
             "created_at": a.created_at.isoformat() if a.created_at else None,
         }
         for a in task.attachments
     ]
+    # [新增 2026-11-04] 设计文件审核汇总（前端顶部显示「共 N · 通过 X · 退回 Y · 待审 Z」）
+    data["design_file_summary"] = design_file_summary(task)
 
     # [新增 2026-09-30] 关联的文件库文件（"关联附件"）
     data["file_refs"] = task_file_refs_dict(db, task)
@@ -485,6 +522,8 @@ def create_task(db: Session, payload, user: User, ip: str | None = None) -> Desi
         need_production=need_production,
         # 不需要制作时规格无意义：即使旧版前端误传也一律清空，避免残留误导
         production_spec=production_spec if need_production else None,
+        # [新增 2026-11-03] 物资需求单号（下单采购时填写，可稍后补充）
+        material_req_no=(getattr(payload, "material_req_no", None) or "").strip() or None,
         applicant_user_id=applicant_id,
         owner_user_id=owner_id,
         creator_user_id=user.employee_id,
@@ -584,6 +623,9 @@ def update_task(db: Session, task: DesignTask, payload, user: User, ip: str | No
         task.production_spec = None
     elif not task.production_spec:
         raise HTTPException(status_code=400, detail="勾选「需要制作」时请填写制作规格要求")
+    # [新增 2026-11-03] 物资需求单号（可编辑）
+    if getattr(payload, "material_req_no", None) is not None:
+        task.material_req_no = (payload.material_req_no or "").strip() or None
 
     if getattr(payload, "applicant_user_id", None) is not None:
         task.applicant_user_id = (payload.applicant_user_id or "").strip() or None
@@ -642,10 +684,10 @@ def delete_task(db: Session, task: DesignTask, user: User, ip: str | None = None
 
 # ── 状态流转 ─────────────────────────────────────────────────────────
 
-def _validate_purchase_payload(rows, purchase_no: str | None, purchase_owner: str | None):
-    """采购必填校验：单号 + 负责人 + 至少一行明细（项目/规格/工艺/数量）"""
-    if not (purchase_no or "").strip():
-        raise HTTPException(status_code=400, detail="下单采购需填写采购单号")
+def _validate_purchase_payload(rows, material_req_no: str | None, purchase_owner: str | None):
+    """采购必填校验：物资需求单号 + 负责人 + 至少一行明细（项目/规格/工艺/数量）"""
+    if not (material_req_no or "").strip():
+        raise HTTPException(status_code=400, detail="下单采购需填写物资需求单号")
     if not (purchase_owner or "").strip():
         raise HTTPException(status_code=400, detail="下单采购需指定采购负责人")
     if not rows:
@@ -758,7 +800,7 @@ def _validate_transition(task: DesignTask, to_status: str, user: User) -> None:
             status_code=400,
             detail="该需求选择「不需要制作」，不经过采购环节，无需流转到采购相关状态",
         )
-    if from_status == STATUS_REVIEWING and to_status == STATUS_INSTALLED and task.need_production:
+    if from_status == STATUS_REVIEWING and to_status == STATUS_TO_CONFIRM and task.need_production:
         raise HTTPException(
             status_code=400,
             detail="该需求选择「需要制作」，审核通过后请先流转到「待采购」",
@@ -810,26 +852,90 @@ def change_status(
 
     _validate_transition(task, to_status, user)
 
+    # [新增 2026-11-04] 审核结论处理：
+    #   1) 设计文件逐份判定（全部通过 → 只能选「审核通过」；有退回 → 只能选「退回修改」）；
+    #   2) 审核文件留痕必填（「无需审核」显式豁免，此时设计文件自动置为通过并入库）。
+    if from_status == STATUS_REVIEWING and to_status in (
+        STATUS_PENDING_PURCHASE, STATUS_TO_CONFIRM, STATUS_REVISING,
+    ):
+        skip_review = bool(getattr(payload, "skip_review", False))
+        if skip_review:
+            approved_count = approve_all_design_files(db, task, user)
+            if approved_count:
+                logger.info(
+                    "[task-review] 无需审核，设计文件自动通过 task=%s count=%s", task.id, approved_count,
+                )
+        else:
+            pending = pending_design_files(task)
+            if pending:
+                reviews = getattr(payload, "design_file_reviews", None) or []
+                if not reviews:
+                    raise HTTPException(
+                        status_code=400,
+                        detail=f"请先完成全部设计文件判定，仍有 {len(pending)} 个待审核",
+                    )
+                summary = apply_design_file_reviews(db, task, reviews, user)
+                if summary["all_approved"] and to_status == STATUS_REVISING:
+                    raise HTTPException(
+                        status_code=400,
+                        detail="设计文件已全部通过，请选择「审核通过」流转，而非「退回修改」",
+                    )
+                if not summary["all_approved"] and to_status != STATUS_REVISING:
+                    raise HTTPException(
+                        status_code=400,
+                        detail="存在被退回的设计文件，请选择「退回修改」流转",
+                    )
+            has_review_file = any(
+                (item.purpose or ATTACHMENT_PURPOSE_ATTACHMENT) == ATTACHMENT_PURPOSE_REVIEW_SHOT
+                for item in task.attachments
+            )
+            if not has_review_file:
+                raise HTTPException(
+                    status_code=400,
+                    detail="审核通过或退回修改前请先上传审核文件（审核截图/审核意见）",
+                )
+
     remark = (getattr(payload, "remark", None) or "").strip() or None
+
+    # [新增 2026-11-03] 采购完成时可填写 PR 单号与供应商（可选）
+    if to_status == STATUS_TO_CONFIRM and from_status == STATUS_PURCHASING:
+        pr_no = (getattr(payload, "pr_no", None) or "").strip()
+        supplier_name = (getattr(payload, "supplier_name", None) or "").strip()
+        if pr_no:
+            task.pr_no = pr_no
+        if supplier_name:
+            task.supplier_name = supplier_name
+            # [新增 2026-11-03] 快照供应商联系方式（联系人 + 电话），避免供应商信息变更影响历史单据
+            from app.models.signage_settings import Supplier
+            supplier = (
+                db.query(Supplier)
+                .filter(Supplier.name == supplier_name, Supplier.is_active.is_(True))
+                .first()
+            )
+            if supplier:
+                task.supplier_contact = supplier.contact_person
+                task.supplier_phone = supplier.phone
 
     # 采购信息（可随流转一并提交；也可稍后单独保存）
     if to_status == STATUS_PURCHASING:
         purchase = getattr(payload, "purchase", None)
         rows = list(getattr(purchase, "items", None) or []) if purchase else []
-        purchase_no = (getattr(purchase, "purchase_no", None) or task.purchase_no or "").strip()
+        material_req_no = (
+            (getattr(purchase, "material_req_no", None) or "").strip()
+            or task.material_req_no
+            or ""
+        )
         owner = (getattr(purchase, "purchase_owner", None) or task.purchase_owner or "").strip()
         if purchase is None and task.purchase_items:
             rows = task.purchase_items
-        _validate_purchase_payload(rows, purchase_no, owner)
+        _validate_purchase_payload(rows, material_req_no, owner)
         save_purchase(db, task, purchase, user, ip, validate=False)
 
-    # 验收（安装结算）：不需要制作的需求没有验收环节，跳过明细校验
+    # 验收（安装结算）：[调整 2026-11-03] 从 to_confirm → installed 时填写验收明细
+    # 需要制作的需求仍保留采购明细对齐校验；不需要制作的需求免填价格
     if to_status == STATUS_INSTALLED and task.need_production:
         install = getattr(payload, "install", None)
         rows = list(getattr(install, "items", None) or []) if install else []
-        # [调整 2026-10-17] 验收明细沿用下单采购时的条目，只有本次随流转提交
-        # 新明细时才要求与采购明细对齐；沿用库中已有明细（install is None）时
-        # 不再回溯校验行数，避免历史数据被卡住。
         purchase_items = list(task.purchase_items or []) if install is not None else []
         if install is None and task.install_items:
             rows = task.install_items
@@ -850,8 +956,10 @@ def change_status(
         STATUS_COPY_CHECK: "copy_check_at",
         STATUS_DESIGNING: "designing_at",
         STATUS_REVIEWING: "reviewing_at",
+        STATUS_REVISING: "revising_at",
         STATUS_PENDING_PURCHASE: "pending_purchase_at",
         STATUS_PURCHASING: "purchasing_at",
+        STATUS_TO_CONFIRM: "to_confirm_at",
         STATUS_INSTALLED: "installed_at",
     }.get(to_status)
     if time_field:
@@ -911,6 +1019,30 @@ def change_status(
             recipients=[task.applicant_user_id],
             content_tail=f"需求 {task.oa_no}（{task.title}）已完成",
         )
+    # [新增 2026-11-03] 审核退回通知（revising）
+    if to_status == STATUS_REVISING and from_status == STATUS_REVIEWING:
+        _notify(
+            db, "task.review_rejected", task, user,
+            context=_notify_context(
+                task,
+                修改意见=remark or "无",
+                操作人=_display_name(user),
+            ),
+            recipients=recipients,
+            content_tail=f"需求 {task.oa_no}（{task.title}）审核退回，请修改后重新提交",
+        )
+    # [新增 2026-11-03] 验收不通过通知（to_confirm → revising）
+    if to_status == STATUS_REVISING and from_status == STATUS_TO_CONFIRM:
+        _notify(
+            db, "task.acceptance_rejected", task, user,
+            context=_notify_context(
+                task,
+                异议说明=remark or "无",
+                操作人=_display_name(user),
+            ),
+            recipients=recipients,
+            content_tail=f"需求 {task.oa_no}（{task.title}）验收不通过，请修改后重新验收",
+        )
     return task
 
 
@@ -920,21 +1052,26 @@ def save_purchase(
     db: Session, task: DesignTask, payload, user: User, ip: str | None = None,
     validate: bool = True,
 ) -> DesignTask:
-    """保存采购信息（单号 + 负责人 + 明细多行，整体覆盖式保存）"""
+    """保存采购信息（物资需求单号 + 负责人 + 明细多行，整体覆盖式保存）"""
     if payload is None:
         return task
     rows = list(getattr(payload, "items", None) or [])
-    purchase_no = (getattr(payload, "purchase_no", None) or "").strip() or None
+    # [调整 2026-11-03] 「采购单号」改为「物资需求单号」；旧字段 purchase_no 兜底兼容
+    material_req_no = (
+        (getattr(payload, "material_req_no", None) or "").strip()
+        or (getattr(payload, "purchase_no", None) or "").strip()
+        or None
+    )
     owner = (getattr(payload, "purchase_owner", None) or "").strip() or None
     if validate:
-        _validate_purchase_payload(rows, purchase_no, owner)
+        _validate_purchase_payload(rows, material_req_no, owner)
 
     if owner:
         exists = db.query(User.employee_id).filter(User.employee_id == owner).first()
         if not exists:
             raise HTTPException(status_code=400, detail=f"采购负责人账号不存在: {owner}")
 
-    task.purchase_no = purchase_no
+    task.material_req_no = material_req_no
     task.purchase_owner = owner
 
     db.query(DesignTaskPurchaseItem).filter(DesignTaskPurchaseItem.task_id == task.id).delete()
@@ -950,7 +1087,7 @@ def save_purchase(
     db.flush()
     record_audit(
         db, action="task_purchase", actor=user.employee_id,
-        detail=f"任务 {task.oa_no} 采购信息：单号 {purchase_no or '-'}，负责人 {owner or '-'}，明细 {len(rows)} 行",
+        detail=f"任务 {task.oa_no} 采购信息：物资需求单号 {material_req_no or '-'}，负责人 {owner or '-'}，明细 {len(rows)} 行",
         target=str(task.id), ip_address=ip,
     )
     return task
@@ -1025,24 +1162,79 @@ def _remove_attachment_files(db: Session, task: DesignTask) -> None:
         pass
 
 
-def save_attachment(
-    db: Session, task: DesignTask, upload: UploadFile, user: User,
+def assert_attachment_allowed(task: DesignTask, user: User, purpose: str) -> None:
+    """[新增 2026-11-04] 附件上传的阶段与角色约束（前后端同一口径，后端为准）。
+
+    现场规则：
+      文案附件 —— 仅创建人、且需求处于「核对文案」阶段可上传；
+      设计文件 —— 仅需求处于「设计中」阶段可上传/关联；
+      审核文件 —— 仅需求处于「待审核」阶段（审核通过/退回修改弹窗内）可上传；
+      验收图片 —— 验收确认环节（待验收/已完成）可上传。
+    目的：避免在错误阶段补传文件造成"审核前已改稿""设计未开始就传终稿"等口径混乱。
+    """
+    if purpose == ATTACHMENT_PURPOSE_ATTACHMENT:
+        # 「排队」阶段放行是为了兼容录入表单：新增需求保存后立即上传所选文案附件
+        # （此时状态还是 queued）；进入设计中后文案附件即冻结，避免审核前被替换。
+        if task.status not in (STATUS_QUEUED, STATUS_COPY_CHECK):
+            raise HTTPException(
+                status_code=400,
+                detail=(
+                    f"当前状态「{STATUS_LABELS.get(task.status, task.status)}」"
+                    "不可上传文案附件，仅「核对文案」阶段可上传"
+                ),
+            )
+        if task.creator_user_id and user.employee_id != task.creator_user_id:
+            raise HTTPException(status_code=403, detail="仅需求创建人可上传文案附件")
+        return
+    if purpose == ATTACHMENT_PURPOSE_DESIGN_FILE:
+        if task.status != STATUS_DESIGNING:
+            raise HTTPException(
+                status_code=400,
+                detail=(
+                    f"当前状态「{STATUS_LABELS.get(task.status, task.status)}」"
+                    "不可上传设计文件，仅「设计中」阶段可上传"
+                ),
+            )
+        return
+    if purpose == ATTACHMENT_PURPOSE_REVIEW_SHOT:
+        if task.status != STATUS_REVIEWING:
+            raise HTTPException(
+                status_code=400,
+                detail=(
+                    f"当前状态「{STATUS_LABELS.get(task.status, task.status)}」"
+                    "不可上传审核文件，审核文件仅在审核通过/退回修改时上传"
+                ),
+            )
+        return
+    if purpose == ATTACHMENT_PURPOSE_ACCEPTANCE:
+        if task.status not in (STATUS_TO_CONFIRM, STATUS_INSTALLED):
+            raise HTTPException(
+                status_code=400,
+                detail="验收图片仅在「待验收」阶段可上传",
+            )
+
+
+def save_attachment_bytes(
+    db: Session, task: DesignTask, content: bytes, original: str,
+    content_type: str | None, user: User,
     purpose: str = ATTACHMENT_PURPOSE_ATTACHMENT,
 ) -> DesignTaskAttachment:
-    """保存任务附件。
+    """[新增 2026-11-04] 按字节内容保存任务附件（分片上传合并后复用同一落盘逻辑）。
 
     与人员照片分离：不受 700×700 最小分辨率限制，允许 PDF / Office / ZIP，
     扩展名与大小仍受白名单约束（防路径穿越与超大文件）。
 
-    [新增 2026-10-20] purpose 区分普通附件与「审核聊天截图」：
-    截图只接受图片格式，且在详情页单独展示。
+    设计文件（purpose=design_file）额外登记到「文件管理」文件库，
+    保证协作需求里上传的设计文件在文件库可查、可归类、可复用。
     """
     if purpose not in ATTACHMENT_PURPOSES:
         raise HTTPException(status_code=400, detail=f"未知的附件用途: {purpose}")
+    # [新增 2026-11-04] 阶段与角色约束（文案附件仅创建人+核对文案；设计文件仅设计中；审核文件仅待审核）
+    assert_attachment_allowed(task, user, purpose)
     if len(task.attachments) >= TASK_ATTACHMENT_MAX_COUNT:
         raise HTTPException(status_code=400, detail=f"单个任务最多上传 {TASK_ATTACHMENT_MAX_COUNT} 个附件")
 
-    original = (upload.filename or "").strip()
+    original = (original or "").strip()
     if not original:
         raise HTTPException(status_code=400, detail="文件名为空")
     ext = os.path.splitext(original)[1].lower()
@@ -1051,13 +1243,20 @@ def save_attachment(
         raise HTTPException(status_code=400, detail=f"不支持的文件类型，仅允许：{allowed}")
     if purpose == ATTACHMENT_PURPOSE_REVIEW_SHOT and ext not in REVIEW_SHOT_EXTENSIONS:
         raise HTTPException(status_code=400, detail="审核聊天截图仅支持 JPG / PNG / WebP 图片")
+    if purpose == ATTACHMENT_PURPOSE_ACCEPTANCE and ext not in ACCEPTANCE_IMAGE_EXTENSIONS:
+        raise HTTPException(status_code=400, detail="验收图片仅支持 JPG / PNG / WebP 图片")
 
-    content = upload.file.read()
-    max_bytes = settings.upload_max_size_mb * 1024 * 1024
+    # [调整 2026-11-04] 设计文件单独放宽到 300MB；其余附件沿用全局 20MB
+    limit_mb = (
+        settings.task_design_file_max_size_mb
+        if purpose == ATTACHMENT_PURPOSE_DESIGN_FILE
+        else settings.upload_max_size_mb
+    )
+    max_bytes = limit_mb * 1024 * 1024
     if len(content) > max_bytes:
         raise HTTPException(
             status_code=400,
-            detail=f"文件超过大小上限（{settings.upload_max_size_mb}MB）",
+            detail=f"文件超过大小上限（{limit_mb}MB）",
         )
     if not content:
         raise HTTPException(status_code=400, detail="文件内容为空")
@@ -1075,12 +1274,16 @@ def save_attachment(
         file_name=original[:255],
         file_path=f"/uploads/tasks/{task.id}/{stored_name}",
         file_size=len(content),
-        content_type=upload.content_type,
+        content_type=content_type,
         uploader_id=user.employee_id,
         purpose=purpose,
+        # [调整 2026-11-04] 设计文件上传后为「待审核」，审核通过才登记进文件库
+        review_status=REVIEW_STATUS_PENDING if purpose == ATTACHMENT_PURPOSE_DESIGN_FILE else None,
+        review_round=1,
     )
     db.add(record)
     db.flush()
+
     record_audit(
         db, action="task_attachment", actor=user.employee_id,
         detail=f"任务 {task.oa_no} 上传附件：{original}", target=str(task.id),
@@ -1088,8 +1291,171 @@ def save_attachment(
     return record
 
 
+def save_attachment(
+    db: Session, task: DesignTask, upload: UploadFile, user: User,
+    purpose: str = ATTACHMENT_PURPOSE_ATTACHMENT,
+) -> DesignTaskAttachment:
+    """保存任务附件（直传：一次读入内存后交给 save_attachment_bytes）。"""
+    return save_attachment_bytes(
+        db, task, upload.file.read(), upload.filename or "",
+        upload.content_type, user, purpose,
+    )
+
+
+def pending_design_files(task: DesignTask) -> list[DesignTaskAttachment]:
+    """当前待审核的设计文件（按上传顺序）。"""
+    return [
+        item for item in task.attachments
+        if (item.purpose or "") == ATTACHMENT_PURPOSE_DESIGN_FILE
+        and (item.review_status or REVIEW_STATUS_PENDING) == REVIEW_STATUS_PENDING
+    ]
+
+
+def design_file_summary(task: DesignTask) -> dict:
+    """设计文件审核汇总：总数 / 待审核 / 已通过 / 已退回。"""
+    files = [
+        item for item in task.attachments
+        if (item.purpose or "") == ATTACHMENT_PURPOSE_DESIGN_FILE
+    ]
+    counts = {REVIEW_STATUS_PENDING: 0, REVIEW_STATUS_APPROVED: 0, REVIEW_STATUS_REJECTED: 0}
+    for item in files:
+        key = item.review_status or REVIEW_STATUS_PENDING
+        counts[key] = counts.get(key, 0) + 1
+    return {
+        "total": len(files),
+        "pending": counts[REVIEW_STATUS_PENDING],
+        "approved": counts[REVIEW_STATUS_APPROVED],
+        "rejected": counts[REVIEW_STATUS_REJECTED],
+    }
+
+
+def apply_design_file_reviews(
+    db: Session, task: DesignTask, reviews: list, user: User,
+) -> dict:
+    """[新增 2026-11-04] 逐份判定设计文件（审核通过 / 退回）。
+
+    校验规则（缺一即 400）：
+      1) 任务必须处于「待审核」；
+      2) 本次提交必须覆盖**全部**待审核文件，不允许留 pending；
+      3) 退回必须填写原因。
+
+    副作用：
+      - 通过的：review_status=approved，并在此刻登记进「文件管理」；
+      - 退回的：review_status=rejected + 退回原因 + 保留期起算时间，轮次 +1；
+      - 每条判定都写一条 DesignFileReview 历史（附件被 365 天清理后仍可追溯）。
+    """
+    from app.models.task import DesignFileReview
+    from app.services.design_file_service import register_task_design_file
+
+    if task.status != STATUS_REVIEWING:
+        raise HTTPException(
+            status_code=400,
+            detail=f"当前状态「{STATUS_LABELS.get(task.status, task.status)}」不可审核设计文件",
+        )
+
+    pending = {item.id: item for item in pending_design_files(task)}
+    if not pending:
+        return {"total": 0, "approved": 0, "rejected": 0, "all_approved": True}
+
+    def pick(row, key):
+        """兼容 Pydantic 模型与普通字典两种入参。"""
+        value = row.get(key) if isinstance(row, dict) else getattr(row, key, None)
+        return value
+
+    decisions: dict[int, tuple[str, str | None]] = {}
+    for row in reviews or []:
+        attachment_id = pick(row, "attachment_id")
+        result = (pick(row, "result") or "").strip()
+        remark = (pick(row, "remark") or "").strip() or None
+        if attachment_id not in pending:
+            raise HTTPException(
+                status_code=400,
+                detail=f"设计文件 {attachment_id} 不属于本任务的待审核文件",
+            )
+        if attachment_id in decisions:
+            raise HTTPException(status_code=400, detail=f"设计文件 {attachment_id} 重复提交判定")
+        if result not in (REVIEW_STATUS_APPROVED, REVIEW_STATUS_REJECTED):
+            raise HTTPException(
+                status_code=400,
+                detail=f"设计文件 {attachment_id} 的判定必须是 approved 或 rejected",
+            )
+        if result == REVIEW_STATUS_REJECTED and not remark:
+            raise HTTPException(
+                status_code=400,
+                detail=f"退回设计文件「{pending[attachment_id].file_name}」必须填写原因",
+            )
+        decisions[attachment_id] = (result, remark)
+
+    missing = [item.file_name for item in pending.values() if item.id not in decisions]
+    if missing:
+        raise HTTPException(
+            status_code=400,
+            detail=f"请先完成全部设计文件判定，仍有 {len(missing)} 个未处理：{'、'.join(missing[:5])}",
+        )
+
+    now = utc_now()
+    reviewer_name = _display_name(user)
+    approved = rejected = 0
+    for attachment_id, (result, remark) in decisions.items():
+        item = pending[attachment_id]
+        item.reviewed_by = user.employee_id
+        item.reviewed_at = now
+        if result == REVIEW_STATUS_APPROVED:
+            item.review_status = REVIEW_STATUS_APPROVED
+            item.review_remark = None
+            approved += 1
+            # 通过瞬间才进入文件管理（未通过的物理上不存在于文件库）
+            stored_path = (item.file_path or "").lstrip("/")
+            if stored_path.startswith("uploads/"):
+                stored_path = stored_path[len("uploads/"):]
+            register_task_design_file(
+                db, stored_path, item.file_name,
+                operator=item.uploader_id or user.employee_id,
+                operator_name=reviewer_name,
+                source_task_id=task.id, source_attachment_id=item.id,
+            )
+        else:
+            item.review_status = REVIEW_STATUS_REJECTED
+            item.review_remark = remark
+            item.rejected_at = now
+            item.review_round = (item.review_round or 1) + 1
+            rejected += 1
+        db.add(DesignFileReview(
+            task_id=task.id, attachment_id=item.id, file_name=item.file_name,
+            round=item.review_round or 1, result=result, remark=remark,
+            reviewer_id=user.employee_id, reviewer_name=reviewer_name,
+        ))
+
+    db.flush()
+    return {
+        "total": len(decisions), "approved": approved, "rejected": rejected,
+        "all_approved": rejected == 0,
+    }
+
+
+def approve_all_design_files(db: Session, task: DesignTask, user: User) -> int:
+    """[新增 2026-11-04] 「无需审核」：把待审核设计文件全部置为通过并入库。
+
+    免审不等于文件不可用——仍需沉淀到文件管理，供后续复用。
+    """
+    pending = pending_design_files(task)
+    if not pending:
+        return 0
+    apply_design_file_reviews(
+        db, task,
+        [{"attachment_id": item.id, "result": REVIEW_STATUS_APPROVED} for item in pending],
+        user,
+    )
+    return len(pending)
+
+
 def delete_attachment(db: Session, task: DesignTask, attachment_id: int, user: User) -> None:
-    """删除附件（同时清理磁盘文件）"""
+    """删除附件。
+
+    [调整 2026-11-04] 设计文件同时登记在「文件管理」文件库，删除时：
+      - 文件库记录移入回收站（保留物理文件，可从文件库恢复）；
+      - 其余附件维持原逻辑：直接删除物理文件。
+    """
     record = (
         db.query(DesignTaskAttachment)
         .filter(DesignTaskAttachment.id == attachment_id, DesignTaskAttachment.task_id == task.id)
@@ -1097,13 +1463,54 @@ def delete_attachment(db: Session, task: DesignTask, attachment_id: int, user: U
     )
     if record is None:
         raise HTTPException(status_code=404, detail="附件不存在")
-    file_path = os.path.join(str(DATA_ROOT), record.file_path.lstrip("/"))
-    try:
-        if os.path.isfile(file_path):
-            os.remove(file_path)
-    except OSError as exc:
-        logger.warning("删除附件文件失败（忽略）: %s -> %s", record.file_path, exc)
+    # [新增 2026-11-04] 删除与上传同口径：文案附件仅创建人+核对文案阶段；
+    # 设计文件仅设计中也；审核文件是审核结论依据，流转后不可删（仅待审核阶段可删）。
+    purpose = record.purpose or ATTACHMENT_PURPOSE_ATTACHMENT
+    if purpose == ATTACHMENT_PURPOSE_ATTACHMENT:
+        if task.status not in (STATUS_QUEUED, STATUS_COPY_CHECK):
+            raise HTTPException(
+                status_code=400,
+                detail=f"当前状态「{STATUS_LABELS.get(task.status, task.status)}」不可删除文案附件",
+            )
+        if task.creator_user_id and user.employee_id != task.creator_user_id:
+            raise HTTPException(status_code=403, detail="仅需求创建人可删除文案附件")
+    elif purpose == ATTACHMENT_PURPOSE_DESIGN_FILE:
+        # [调整 2026-11-04] 已通过的文件是定稿，永久锁定；待审核/已退回的
+        # 只允许在「设计中」或「需修改」阶段清理，避免审核前后被悄悄替换。
+        if (record.review_status or REVIEW_STATUS_PENDING) == REVIEW_STATUS_APPROVED:
+            raise HTTPException(
+                status_code=400, detail="已通过审核的设计文件不可删除",
+            )
+        if task.status not in (STATUS_DESIGNING, STATUS_REVISING):
+            raise HTTPException(
+                status_code=400,
+                detail=f"当前状态「{STATUS_LABELS.get(task.status, task.status)}」不可删除设计文件",
+            )
+    elif purpose == ATTACHMENT_PURPOSE_REVIEW_SHOT and task.status != STATUS_REVIEWING:
+        raise HTTPException(
+            status_code=400,
+            detail="审核文件是审核结论依据，审核完成后不可删除",
+        )
+
     file_name = record.file_name
+    is_design_file = record.purpose == ATTACHMENT_PURPOSE_DESIGN_FILE
+    if is_design_file:
+        from app.models.design_file import DesignFile
+        stored_path = record.file_path.lstrip("/")
+        if stored_path.startswith("uploads/"):
+            stored_path = stored_path[len("uploads/"):]
+        library = db.query(DesignFile).filter(DesignFile.stored_path == stored_path).first()
+        if library is not None and not library.is_deleted:
+            library.is_deleted = True
+            library.deleted_at = utc_now()
+            library.deleted_by = user.employee_id
+    else:
+        file_path = os.path.join(str(DATA_ROOT), record.file_path.lstrip("/"))
+        try:
+            if os.path.isfile(file_path):
+                os.remove(file_path)
+        except OSError as exc:
+            logger.warning("删除附件文件失败（忽略）: %s -> %s", record.file_path, exc)
     db.delete(record)
     db.flush()
     record_audit(
@@ -1260,27 +1667,11 @@ def _notify_managers(
     db: Session, event_code: str, task: DesignTask, actor: User, *,
     context: dict, content_tail: str,
 ) -> int:
-    """发送给品牌部（拥有任一任务管理权限的账号）"""
-    from app.dependencies import TASK_MANAGER_PERMS
-    from app.models.role import Permission
-
-    # [调整 2026-10-17] 多角色：经 user_roles 关联找「拥有任一任务管理权限」的账号，
-    # 原来按 User.role_id 单角色关联，附加角色的人收不到任务提醒。
-    from app.models.role import user_roles
-    rows = (
-        db.query(User.employee_id)
-        .join(user_roles, user_roles.c.employee_id == User.employee_id)
-        .join(Role, Role.id == user_roles.c.role_id)
-        .join(Role.permissions)
-        .filter(Permission.name.in_(TASK_MANAGER_PERMS), User.is_active.is_(True))
-        .distinct()
-        .all()
-    )
-    targets = [r[0] for r in rows]
+    """发送给「品牌部」（品牌部员工 + 超级管理员，见 task_manager_ids）。"""
     return notification_center.emit(
         db, event_code,
         context=context,
-        recipients=targets,
+        recipients=task_manager_ids(db),
         actor_id=actor.employee_id,
         related_type="task",
         related_id=task.id,
@@ -1290,23 +1681,26 @@ def _notify_managers(
 
 
 def task_manager_ids(db: Session) -> list[str]:
-    """所有品牌部账号（定时提醒使用）"""
-    from app.dependencies import TASK_MANAGER_PERMS
-    from app.models.role import Permission
+    """所有「可见全部任务」的账号（定时提醒 / 紧急需求通知使用）。
 
-    # [调整 2026-10-17] 多角色：经 user_roles 关联找「拥有任一任务管理权限」的账号，
-    # 原来按 User.role_id 单角色关联，附加角色的人收不到任务提醒。
-    from app.models.role import user_roles
-    rows = (
-        db.query(User.employee_id)
-        .join(user_roles, user_roles.c.employee_id == User.employee_id)
-        .join(Role, Role.id == user_roles.c.role_id)
-        .join(Role.permissions)
-        .filter(Permission.name.in_(TASK_MANAGER_PERMS), User.is_active.is_(True))
-        .distinct()
+    [调整 2026-11-05] 与可见性同口径：持有 `task.view_all`（查看全部任务）的账号。
+    默认即品牌部员工与超级管理员；管理者后续给其他角色勾选该权限后，
+    他们同样纳入通知范围（反之被回收后不再收到）。
+    """
+    from sqlalchemy.orm import joinedload
+
+    from app.dependencies import PERM_TASK_VIEW_ALL, has_permission
+
+    users = (
+        db.query(User)
+        .options(
+            joinedload(User.roles).joinedload(Role.permissions),
+            joinedload(User.role_obj).joinedload(Role.permissions),
+        )
+        .filter(User.is_active.is_(True))
         .all()
     )
-    return [r[0] for r in rows]
+    return [user.employee_id for user in users if has_permission(user, PERM_TASK_VIEW_ALL)]
 
 
 # ── 批量查询辅助（列表接口使用） ─────────────────────────────────────
@@ -1473,11 +1867,12 @@ def run_daily_reminders(db: Session) -> dict:
 def scheduled_task_reminders() -> dict:
     """调度器入口（无参数，自行管理会话与事务）"""
     from app.database import SessionLocal
-    from app.services.system_config_service import get_feature_flags
+    from app.services.system_config_service import get_feature_flags, is_feature_default_enabled
 
     db = SessionLocal()
     try:
-        if not get_feature_flags(db).get("tasks", True):
+        # [调整 2026-11-30] 兜底取功能默认值（协作需求默认关闭），与接口层判定口径一致
+        if not get_feature_flags(db).get("tasks", is_feature_default_enabled("tasks")):
             return {"skipped": "功能开关已关闭"}
         result = run_daily_reminders(db)
         db.commit()

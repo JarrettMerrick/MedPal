@@ -285,7 +285,12 @@ const SignageDetail: React.FC = () => {
     setAnomalySubmitting(true);
     try {
       let photo: string | undefined;
-      const raw = anomalyFiles[0]?.originFileObj as unknown as File | undefined;
+      // [修复 2026-11-04] beforeUpload 存的是原始 File，originFileObj 对它是 undefined，
+      // 直接取会导致"选了照片却没上传"；这里兼容两种形态。
+      const picked = anomalyFiles[0];
+      const raw = picked
+        ? ((picked as unknown as { originFileObj?: File }).originFileObj ?? (picked as unknown as File))
+        : undefined;
       if (raw) {
         const uploaded = await uploadInspectionPhoto(data.code, raw);
         photo = uploaded.file_path;

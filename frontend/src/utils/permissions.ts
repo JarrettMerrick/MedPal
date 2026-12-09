@@ -43,7 +43,8 @@ export const PERM_REGULATION_DELETE = 'regulation.delete';
 // 标识管理
 // [修复 2026-09-07] 权限细化：拆分为「标识平面」与「标识设置」两大分类下的细粒度权限项
 export const PERM_SIGNAGE_VIEW = 'signage.view';
-// [新增 2026-09-18] 标识总览：独立权限点，默认仅科室管理员与超级管理员拥有（普通员工不可见）
+// [新增 2026-09-18] 标识总览：独立权限点
+// [调整 2026-11-05] 默认仅品牌部员工与超级管理员拥有（其余角色可在角色管理中授予）
 export const PERM_SIGNAGE_OVERVIEW = 'signage.overview';
 export const PERM_SIGNAGE_CREATE = 'signage.create';
 export const PERM_SIGNAGE_EDIT = 'signage.edit';
@@ -64,6 +65,8 @@ export const PERM_FILE_VIEW = 'file.view';                    // 浏览 / 预览
 export const PERM_FILE_UPLOAD = 'file.upload';                // 上传文件
 export const PERM_FILE_EDIT = 'file.edit';                    // 改名 / 分类 / 标签 / 标准标记 / 分类与标签维护
 export const PERM_FILE_DELETE = 'file.delete';                // 删除（含批量、回收站与彻底删除）
+// [新增 2026-11-04] 文件可见范围：未授予时仅能看到本人上传的与被制度/宣传物料引用的文件
+export const PERM_FILE_VIEW_ALL = 'file.view_all';            // 查看全部文件（不受归属限制）
 // 用户管理
 export const PERM_USER_VIEW = 'user.view';
 export const PERM_USER_CREATE = 'user.create';
@@ -114,6 +117,9 @@ export const PERM_TASK_PURCHASE = 'task.purchase';         // 填写采购信息
 export const PERM_TASK_INSTALL = 'task.install';           // 填写安装结算
 export const PERM_TASK_VIEW_AMOUNT = 'task.view_amount';   // 查看金额（无权限时后端不返回金额字段）
 export const PERM_TASK_DELETE = 'task.delete';             // 删除任务
+// [新增 2026-11-05] 查看全部任务：勾选 = 可见全部协作需求；未勾选 = 只看与本人相关。
+// 默认仅品牌部员工与超级管理员拥有，可在「角色管理」中按角色授予/回收。
+export const PERM_TASK_VIEW_ALL = 'task.view_all';
 // [新增 2026-10-21] 宣传物料（品牌协作 → 宣传物料）
 // promo.view 默认全员（查看 + 下载未过期物料）；promo.manage 默认仅品牌部员工与超管，
 // 决定是否可新增 / 修改 / 删除 / 标记过期，以及能否下载过期物料的无水印原图。
@@ -121,16 +127,15 @@ export const PERM_PROMO_VIEW = 'promo.view';
 export const PERM_PROMO_MANAGE = 'promo.manage';
 
 /**
- * [新增 2026-09-30] 「品牌部」判定：拥有任一任务管理权限即视为任务管理者。
- * 与后端 dependencies.is_task_manager 保持同一口径（用权限而非科室名判定），
- * 用于前端决定是否展示「月度汇总」「录入任务」等品牌部专属入口。
+ * [调整 2026-11-05] 「可见全部任务」由独立权限点 task.view_all（查看全部任务）决定，
+ * 与后端 is_task_manager 同口径：勾选 → 全部需求；未勾选 → 只看与本人相关的需求。
+ * 默认仅品牌部员工与超级管理员拥有，管理者可按角色授予/回收。
  */
-export const TASK_MANAGER_PERMS = [
-  PERM_TASK_CREATE,
-  PERM_TASK_STATUS,
-  PERM_TASK_PURCHASE,
-  PERM_TASK_INSTALL,
-];
+export function isTaskManager(user: UserInfo | null): boolean {
+  return hasPermission(user, PERM_TASK_VIEW_ALL);
+}
+
+
 
 /**
  * 检查用户是否有指定权限（基于服务端返回的 permissions 数组，不再硬编码角色名绕过）

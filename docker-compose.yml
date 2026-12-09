@@ -13,7 +13,7 @@ services:
     build:
       context: .
       dockerfile: Dockerfile
-    image: medpal:1.4.3-portal
+    image: medpal:1.6.0-portal
     container_name: medpal
     restart: unless-stopped
 
@@ -38,4 +38,15 @@ services:
       # Linux 服务器也可改为绝对路径，如 /opt/medpal/data:/app/data
       # [Windows/macOS] 通过 Docker Desktop 挂载共享目录时 SQLite 的 WAL 模式会报
       #   disk I/O error，请在 .env 中设置 SQLITE_WAL_ENABLED=false 后重启容器
+      # [重要 2026-11-30] 容器已改为以 UID 1000（medpal）运行，宿主机该目录属主
+      #   必须可被 1000 写入，否则启动即报 permission denied / disk I/O error。
+      #   首次部署或升级后执行一次：sudo chown -R 1000:1000 ./data
       - ./data:/app/data
+
+    # [安全修复 2026-11-30] 容器日志轮转：原先未配置，json-file 驱动会无限增长，
+      # 单实例长期运行可把宿主磁盘写满（进而拖垮 SQLite 与整个服务）。
+    logging:
+      driver: json-file
+      options:
+        max-size: "50m"
+        max-file: "5"

@@ -1,6 +1,7 @@
 # Copyright (c) 2026 Jarrett Merrick Zhang (zjm20@vip.qq.com)
 # Licensed under the MIT License. See LICENSE file for details.
 
+import uuid
 from datetime import date, datetime, timedelta, timezone
 from typing import Optional
 
@@ -115,19 +116,37 @@ def to_beijing_str(dt: Optional[datetime], fmt: str = "%Y-%m-%d %H:%M:%S") -> st
 def get_client_ip(request) -> Optional[str]:
     """从请求中获取真实客户端 IP。
 
-    [改进 2026-09-09] 统一 IP 获取逻辑，兼容反向代理（如Nginx）：
-    优先读取 X-Forwarded-For 的第一个地址（真实客户端），其次 X-Real-IP，
-    最后回退到直连 IP（request.client.host）。确保审计/系统日志里的 IP 为真实用户而非代理。
+    [改进 2026-09-09] 统一 IP 获取逻辑，兼容反向代理（如Nginx）。
+
+    [安全修复 2026-11-30] 原实现**无条件**采信 X-Forwarded-For 最左侧地址，而当前
+    部署形态没有反向代理，该请求头完全由客户端自填。登录/注册限流按 IP 分桶
+    （见 services/auth_service.py），攻击者每请求换一个伪造 IP 即可让 10 次/分钟
+    的登录限流失效，进而对公开已知的初始口令做无限次爆破。
+
+    现改为「只有配置了可信代理层数时才采信转发头」：
+        - settings.trusted_proxy_count == 0（默认，直连部署）→ 忽略转发头，用 TCP 源地址；
+        - settings.trusted_proxy_count == N（前面有 N 层可信代理）→ 取 X-Forwarded-For
+          右起第 N 跳。必须取右起：转发头由客户端起头拼接，最左侧地址可被任意伪造，
+          只有紧邻可信代理写下的那几跳不可伪造。
+
+    注意：X-Forwarded-For 的分隔符在不同实现里可能是 ", " 或 ","，这里统一 strip。
     """
     if request is None:
         return None
-    forwarded = request.headers.get("X-Forwarded-For")
-    if forwarded:
-        # 格式可能为 "client, proxy1, proxy2"，取最左侧真实客户端
-        return forwarded.split(",")[0].strip()
-    real_ip = request.headers.get("X-Real-IP")
-    if real_ip:
-        return real_ip.strip()
+
+    trusted = int(getattr(settings, "trusted_proxy_count", 0) or 0)
+    if trusted > 0:
+        forwarded = request.headers.get("X-Forwarded-For")
+        if forwarded:
+            parts = [p.strip() for p in forwarded.split(",") if p.strip()]
+            if len(parts) >= trusted:
+                return parts[-trusted]
+            # 跳数不足说明请求链路与配置不符，退回 X-Real-IP / TCP 源地址而非猜测
+        real_ip = request.headers.get("X-Real-IP")
+        if real_ip:
+            return real_ip.strip()
+
+    # 直连部署（trusted == 0）或无法从可信链路解析时，一律使用 TCP 源地址
     return request.client.host if request.client else None
 
 
@@ -268,23 +287,37 @@ def create_refresh_token_with_password_info(
     data: dict,
     password_changed_at: Optional[datetime] = None,
     remember_me: bool = False,
+    family_id: Optional[str] = None,
 ) -> str:
     """创建包含密码修改时间的 refresh token
 
     Args:
         remember_me: 勾选"记住我"时使用 3 天有效期，否则使用默认 60 分钟。
             该标志同时写入令牌声明，供刷新轮换时按同一策略续期（滑动会话）。
+        family_id: 令牌家族标识。同一次登录派生出的所有 refresh token 共用同一
+            家族；轮换时**必须**把上游令牌的 `fam` 传进来，否则每次刷新都会开辟
+            新家族，重用检测就失去意义（见 routers/auth.py 的 /refresh）。
+            首次登录时不传，此处生成新的。
 
     说明：采用「滑动会话」——每次刷新都按 remember_me 策略续满有效期，
     活跃用户不会因到期被强制登出；安全性由 HttpOnly Cookie + 每次轮换
     （旧令牌立即入黑名单）共同保障。
+
+    [新增 2026-11-30 / 安全] 引入 `fam` 声明（令牌家族），为「refresh token
+    重用检测」提供依据：检测到已轮换的令牌被再次使用时，连同该家族全部令牌
+    一并吊销，而不是只拒绝当前这一个令牌 —— 后者会让窃取者继续持有有效会话，
+    真实用户只是"莫名掉线"而被蒙在鼓里。
     """
     to_encode = data.copy()
     if remember_me:
         expire = datetime.now(timezone.utc) + timedelta(days=settings.remember_me_refresh_token_expire_days)
     else:
         expire = datetime.now(timezone.utc) + timedelta(minutes=settings.refresh_token_expire_minutes)
-    to_encode.update({"exp": expire, "remember_me": bool(remember_me)})
+    to_encode.update({
+        "exp": expire,
+        "remember_me": bool(remember_me),
+        "fam": family_id or uuid.uuid4().hex,
+    })
     if password_changed_at:
         to_encode.update({"pwd_changed_at": _to_utc_timestamp(password_changed_at)})
     return jwt.encode(to_encode, settings.secret_key, algorithm=settings.algorithm)

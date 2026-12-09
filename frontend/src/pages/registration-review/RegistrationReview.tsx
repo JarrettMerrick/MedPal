@@ -30,13 +30,15 @@ import { getErrorMessage } from '../../utils/format';
 // [统一时间口径] 时间展示一律走 utils/time
 import { formatDateTimeStandard } from '../../utils/time';
 import { useAuth } from '../../contexts/AuthContext';
-import { hasPermission, PERM_STAFF_APPROVE, PERM_USER_APPROVE } from '../../utils/permissions';
+import { hasPermission, PERM_REGULATION_VIEW, PERM_STAFF_APPROVE, PERM_USER_APPROVE } from '../../utils/permissions';
 import PageContainer from '../../components/PageContainer';
 import PageHeader from '../../components/PageHeader';
 // [新增 2026-09-15] 红底白字待审角标 + 待审数量数据源（与左侧「信息审核」菜单同源）
 import ReviewCountBadge from '../../components/ReviewCountBadge';
 import { useReviewBadge } from '../../contexts/ReviewBadgeContext';
 import StaffChangeReview from './StaffChangeReview';
+// [新增 2026-11-05] 制度审核（制度来源人确认后发布）
+import RegulationReview from './RegulationReview';
 
 const { Text } = Typography;
 const { useToken } = theme;
@@ -291,25 +293,39 @@ const RegistrationTable: React.FC = () => {
 const RegistrationReview: React.FC = () => {
   const { user } = useAuth();
   const [searchParams, setSearchParams] = useSearchParams();
-  // [新增 2026-09-15] 两个 Tab 各自的待审数量（与左侧「信息审核」菜单同源，红底白字展示）
-  const { registerCount, changeCount } = useReviewBadge();
+  // [新增 2026-09-15] 各类待审数量（与左侧「信息审核」菜单同源，红底白字展示）
+  const { registerCount, changeCount, regulationCount } = useReviewBadge();
   const canRegister = hasPermission(user, PERM_USER_APPROVE);
   const canChange = hasPermission(user, PERM_STAFF_APPROVE);
+  // [新增 2026-11-05] 制度审核：任何能查看制度的账号都可能是制度来源人
+  const canRegulation = hasPermission(user, PERM_REGULATION_VIEW);
   const focusId = Number(searchParams.get('id')) || undefined;
 
-  const tabFromUrl = searchParams.get('tab') === 'change' ? 'change' : 'register';
-  const [tab, setTab] = useState<string>(tabFromUrl);
+  const requestedTab = searchParams.get('tab');
+  const allowedTabs: Record<string, boolean> = {
+    register: canRegister, change: canChange, regulation: canRegulation,
+  };
+  // [修复 2026-11-05] 初始 Tab 必须落在有权限的项上：
+  // 原先固定从 register 开始，仅有 regulation.view 的账号（如制度来源人）首次渲染时
+  // activeKey 不匹配任何 Tab，页面内容区为空白，观感像「进不去/内容出不来」。
+  const [tab, setTab] = useState<string>(() => {
+    if (requestedTab && allowedTabs[requestedTab]) return requestedTab;
+    return (['register', 'change', 'regulation'] as const).find((key) => allowedTabs[key]) || 'register';
+  });
 
-  // 站内信「去审核」深链：切换 Tab 时同步到 URL，便于分享与刷新保持
+  // 站内信「去审核」深链：仅在 URL 明确指定且当前账号有权限时切换
   useEffect(() => {
-    setTab(tabFromUrl);
-  }, [tabFromUrl]);
+    if (requestedTab && allowedTabs[requestedTab]) setTab(requestedTab);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [requestedTab, canRegister, canChange, canRegulation]);
 
-  // 权限兜底：无注册审核权限时不展示对应 Tab
+  // 权限兜底：当前 Tab 无权限时切到第一个可用 Tab
   useEffect(() => {
-    if (tab === 'register' && !canRegister && canChange) setTab('change');
-    if (tab === 'change' && !canChange && canRegister) setTab('register');
-  }, [tab, canRegister, canChange]);
+    if (allowedTabs[tab]) return;
+    const next = (['register', 'change', 'regulation'] as const).find((key) => allowedTabs[key]);
+    if (next) setTab(next);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [tab, canRegister, canChange, canRegulation]);
 
   const items = [
     canRegister
@@ -338,6 +354,19 @@ const RegistrationReview: React.FC = () => {
           children: <StaffChangeReview focusId={focusId} />,
         }
       : null,
+    // [新增 2026-11-05] 制度审核：新增制度的来源人在这里确认后发布
+    canRegulation
+      ? {
+          key: 'regulation',
+          label: (
+            <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+              制度审核
+              <ReviewCountBadge count={regulationCount} />
+            </span>
+          ),
+          children: <RegulationReview />,
+        }
+      : null,
   ].filter(Boolean) as { key: string; label: React.ReactNode; children: React.ReactNode }[];
 
   return (
@@ -348,7 +377,7 @@ const RegistrationReview: React.FC = () => {
         activeKey={tab}
         onChange={(k) => {
           setTab(k);
-          setSearchParams(k === 'change' ? { tab: 'change' } : {}, { replace: true });
+          setSearchParams(k === 'register' ? {} : { tab: k }, { replace: true });
         }}
         items={items}
       />

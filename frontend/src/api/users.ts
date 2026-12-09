@@ -25,15 +25,8 @@ export const resetPassword = (employee_id: string) =>
 export const deleteUser = (employee_id: string) =>
   api.delete(`/users/${employee_id}`).then((r) => r.data);
 
-export interface PortalAccessResult {
-  employee_id: string;
-  portal_enabled: boolean;
-  message: string;
-}
-
-/** 开启/关闭内网账号的外网映射，下次基线同步时生效 */
-export const updateUserPortalAccess = (employee_id: string, enabled: boolean) =>
-  api.patch<PortalAccessResult>(`/users/${employee_id}/portal-access`, { enabled }).then((r) => r.data);
+// [移除 2026-11-30] updateUserPortalAccess / PortalAccessResult：
+// MFRP 外网协作站下线，后端 /users/{id}/portal-access 端点已删除。
 
 export const batchCreateFromStaff = () =>
   api.post<{ created: number; skipped: number; message: string }>('/users/batch-create-from-staff').then((r) => r.data);

@@ -41,6 +41,9 @@ logger = logging.getLogger(__name__)
 
 SCHEDULE_KEY_PREFIX = "ops_schedule:"
 
+# [新增 2026-11-05] 系统快照写入人：区分「升级时固化的默认计划」与「管理员手工修改」
+SNAPSHOT_ACTOR = "system:snapshot"
+
 # 调度器时区：北京时间（固定 +08:00，中国无夏令时）
 BEIJING_TZ = timezone(timedelta(hours=8))
 
@@ -144,6 +147,65 @@ def build_trigger_kwargs(schedule: dict) -> tuple[str, dict]:
 
 
 # ── 配置读写 ──────────────────────────────────────────────────────────
+
+def materialize_defaults(db: Session) -> int:
+    """[新增 2026-11-05] 把注册表里的默认计划固化为显式配置（仅补缺失）。
+
+    背景：旧设计「配置表只存被改过的，默认值跟随代码」——某次更新调整了
+    `default_schedule`，线上未自定义过的作业就会在升级后改变执行时间。
+
+    现在改为：首次启动（或新增作业后首次启动）把当时的默认计划写库，
+    之后一律以库为准，升级不再改动线上执行计划。
+      - 仅补缺失作业，已有配置（含管理员改过的）一律不覆盖；
+      - 写入人标记 `system:snapshot`，页面据此不显示「已自定义」；
+      - 管理员点「恢复默认」会删除该行，下次启动按当时版本默认值重新固化。
+    返回本次新增的配置条数。
+    """
+    from app.services import ops_registry
+
+    prefix = SCHEDULE_KEY_PREFIX
+    existing = {
+        row[0][len(prefix):]
+        for row in db.query(SystemConfig.config_key)
+        .filter(SystemConfig.config_key.like(f"{prefix}%"))
+        .all()
+    }
+    created = 0
+    for job in ops_registry.iter_jobs():
+        job_id = job.get("id")
+        if not job_id or job_id in existing:
+            continue
+        schedule = dict(job.get("default_schedule") or {})
+        schedule.setdefault("enabled", True)
+        try:
+            normalized = normalize(schedule)
+        except ValueError as exc:
+            logger.warning("运维作业默认计划不合法，已跳过固化 job=%s: %s", job_id, exc)
+            continue
+        db.add(SystemConfig(
+            config_key=f"{prefix}{job_id}",
+            config_value=json.dumps(normalized, ensure_ascii=False),
+            description=f"运维作业执行计划 - {job.get('name') or job_id}",
+            updated_by=SNAPSHOT_ACTOR,
+        ))
+        created += 1
+    db.flush()
+    return created
+
+
+def snapshot_job_ids(db: Session) -> set[str]:
+    """被系统固化（非管理员自定义）的作业 ID，供页面判断「是否已自定义」。"""
+    prefix = SCHEDULE_KEY_PREFIX
+    rows = (
+        db.query(SystemConfig.config_key)
+        .filter(
+            SystemConfig.config_key.like(f"{prefix}%"),
+            SystemConfig.updated_by == SNAPSHOT_ACTOR,
+        )
+        .all()
+    )
+    return {row[0][len(prefix):] for row in rows}
+
 
 def load_overrides(db: Session) -> dict[str, dict]:
     """读取所有自定义计划（仅被改过的作业）"""

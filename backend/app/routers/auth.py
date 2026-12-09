@@ -24,7 +24,15 @@ from app.schemas.auth import (
     UserInfo,
 )
 from app.schemas.user import ProfileUpdate, UserResponse
-from app.services.auth_service import authenticate_user, change_password, blacklist_token, is_token_revoked
+from app.services.auth_service import (
+    authenticate_user,
+    change_password,
+    blacklist_token,
+    is_token_revoked,
+    is_token_family_revoked,
+    is_refresh_token_reused,
+    revoke_token_family,
+)
 from app.services.audit_service import record_audit
 # [新增 2026-09-15] 站内信提醒：本人改密后发「账号安全」回执（账号被盗用改密的感知手段）
 from app.services.modification_notify import notify_super_admins
@@ -44,6 +52,14 @@ from sqlalchemy import func
 logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/api/auth", tags=["认证"])
+
+# [安全修复 2026-11-30] 「测试账号快捷登录」独立成一个 router。
+# 原因：原实现把 /demo-accounts 与 /demo-login 挂在主 router 上，是否可用只取决于
+# settings.environment != "production"；而 .env.example 默认 ENVIRONMENT=development，
+# 照部署文档直接上线就会把「免密登录超管」暴露到公网。
+# 现由 main.py 仅在 development 且显式开启时才 include 本 router —— 生产环境这两个
+# 路径根本不注册，返回 404，从路由表层面消除后门。
+demo_router = APIRouter(prefix="/api/auth", tags=["认证（本地测试）"])
 
 
 # [修复/问题3] refresh_token 改由 HttpOnly Cookie 承载，前端 JS 无法读取，
@@ -260,7 +276,7 @@ def login(req: LoginRequest, request: Request, response: Response, db: Session =
 # [新增 2026-10-20] 手工测试时反复输入工号密码成本高，登录页提供「一键以某角色登录」。
 # 安全边界：只认白名单工号 + 生产环境恒不可用，详见 services/demo_accounts.py。
 
-@router.get("/demo-accounts")
+@demo_router.get("/demo-accounts")
 def list_demo_accounts(db: Session = Depends(get_db)):
     """列出可一键登录的演示账号（生产环境或开关关闭时返回空列表）。"""
     from app.services.demo_accounts import DEMO_ACCOUNTS, demo_login_available
@@ -282,7 +298,7 @@ def list_demo_accounts(db: Session = Depends(get_db)):
     return {"enabled": bool(accounts), "accounts": accounts}
 
 
-@router.post("/demo-login", response_model=LoginResponse)
+@demo_router.post("/demo-login", response_model=LoginResponse)
 def demo_login(req: DemoLoginRequest, request: Request, response: Response, db: Session = Depends(get_db)):
     """以白名单内的演示账号直接登录（不校验密码）。
 
@@ -376,6 +392,49 @@ def refresh_token(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="无效或已过期的刷新令牌",
         )
+    employee_id = payload.get("sub")
+    # [新增 2026-11-30 / 安全] 令牌家族标识。旧版本签发的令牌没有该声明，
+    # 此处取空串：跳过家族逻辑（保持原行为），轮换时再为其开辟新家族。
+    family_id = payload.get("fam") or ""
+
+    # [新增 2026-11-30 / 安全] 家族校验放在黑名单之前：
+    # 家族一旦因「检测到重用」被吊销，其下所有令牌（含窃取者刚换到的新令牌）
+    # 必须一并失效 —— 这正是「家族吊销」与「只拒绝当前这一个旧令牌」的本质区别。
+    if is_token_family_revoked(db, family_id):
+        logger.warning(
+            "refresh token 所属家族已被吊销，拒绝换发: user=%s family=%s",
+            employee_id, family_id,
+        )
+        _clear_refresh_cookie(request, response)
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="会话已失效，请重新登录",
+        )
+
+    # [新增 2026-11-30 / 安全] 重用检测：已轮换的令牌在宽限期外被再次使用，
+    # 判定为凭据泄漏。先吊销全家族再拒绝，避免窃取者手上的新令牌继续有效。
+    if is_refresh_token_reused(db, token):
+        logger.warning(
+            "检测到 refresh token 重用，吊销整个令牌家族: user=%s family=%s",
+            employee_id, family_id,
+        )
+        revoke_token_family(db, family_id, employee_id)
+        try:
+            record_audit(
+                db, "token_reuse_detected", employee_id or "unknown",
+                detail=f"family={family_id}, action=family_revoked",
+                target=employee_id, ip_address=get_client_ip(request),
+            )
+            db.commit()
+        except Exception:
+            db.rollback()
+            logger.warning("令牌重用审计写入失败（不影响吊销结果）", exc_info=True)
+        _clear_refresh_cookie(request, response)
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="会话存在异常，已强制下线",
+        )
+
     # 黑名单校验：登出/改密/禁用立即拒绝；轮换令牌在宽限期内放行
     if is_token_revoked(db, token):
         _clear_refresh_cookie(request, response)
@@ -383,7 +442,6 @@ def refresh_token(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="刷新令牌已失效，请重新登录",
         )
-    employee_id = payload.get("sub")
     user = db.query(User).filter(User.employee_id == employee_id).first()
     if not user or not user.is_active:
         _clear_refresh_cookie(request, response)
@@ -420,6 +478,9 @@ def refresh_token(
         data={"sub": user.employee_id},
         password_changed_at=user.password_changed_at,
         remember_me=remember_me,
+        # [新增 2026-11-30 / 安全] 沿用上游令牌的家族标识，使同一次登录派生出的
+        # 令牌始终归属同一家族；不传则每次刷新新开家族，重用检测形同虚设。
+        family_id=family_id or None,
     )
     # [优化 2026-10-17] 在 commit 前组装用户信息：此时 user 仍在会话内，
     # 避免 commit 触发的属性过期导致额外回到数据库重查一次。

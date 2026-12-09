@@ -395,6 +395,61 @@
   }
 }
 
+/* ---------- 登录 / 注册页入场：分段落位上浮 ---------- */
+/*
+ * [新增 2026-11-30] 服务器部署在海外，登录页的 chunk 与 antd 样式到达时间不齐，
+ * 首帧容易出现「标题先出来、表单后蹦出来」的割裂感。统一给一次上浮淡入，
+ * 让内容在同一个节奏里就位，读起来是一次编排好的开场而不是零散闪现。
+ *
+ * 填充模式用 backwards 而不是 both：
+ *   - backwards：仅在 delay 期间应用 from 状态，动画结束后不保留任何 transform，
+ *     元素回到自身默认样式 —— 避免 `transform: translateY(0)` 长期残留，
+ *     把元素变成新的层叠/包含块，影响内部绝对定位元素；
+ *   - to 状态与元素默认值完全一致，故视觉上没有任何差别。
+ */
+@keyframes authRise {
+  from {
+    opacity: 0;
+    transform: translateY(14px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.auth-neu__brand {
+  animation: authRise 0.62s cubic-bezier(0.22, 0.61, 0.36, 1) backwards;
+}
+
+/* 表单区按 DOM 顺序递增延迟；条件渲染（错误提示 / 快捷登录 / 注册入口）
+   缺失时后续元素自然前移，节奏依然成立 */
+.auth-neu__form > * {
+  animation: authRise 0.58s cubic-bezier(0.22, 0.61, 0.36, 1) backwards;
+}
+.auth-neu__form > *:nth-child(1) {
+  animation-delay: 0.08s;
+}
+.auth-neu__form > *:nth-child(2) {
+  animation-delay: 0.15s;
+}
+.auth-neu__form > *:nth-child(3) {
+  animation-delay: 0.22s;
+}
+.auth-neu__form > *:nth-child(4) {
+  animation-delay: 0.29s;
+}
+.auth-neu__form > *:nth-child(5) {
+  animation-delay: 0.36s;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .auth-neu__brand,
+  .auth-neu__form > * {
+    animation: none;
+  }
+}
+
 /* ---------- 表单控件：由「描边」改为「凹陷 / 凸起」 ---------- */
 
 /* 输入框 / 密码框 / 下拉框：凹陷嵌入底色 */

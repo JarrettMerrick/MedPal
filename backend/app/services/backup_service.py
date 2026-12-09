@@ -1334,9 +1334,14 @@ def start_scheduler():
     from app.database import SessionLocal
     from app.services import ops_registry, ops_schedule_service
 
-    # 读取用户自定义计划（配置表只存"被改过的"，其余用注册表默认值）
+    # 读取生效计划：先把当前默认值固化为配置（仅补缺失），再读取。
+    # [新增 2026-11-05] 固化后线上执行计划不随版本更新变化（升级只新增缺失作业）。
     db = SessionLocal()
     try:
+        solidified = ops_schedule_service.materialize_defaults(db)
+        if solidified:
+            db.commit()
+            logger.info("已固化 %d 个运维作业的默认执行计划（后续升级不再变更）", solidified)
         overrides = ops_schedule_service.load_overrides(db)
     except Exception as e:
         logger.warning(f"读取自定义运维计划失败，本次全部使用默认计划: {e}", exc_info=True)

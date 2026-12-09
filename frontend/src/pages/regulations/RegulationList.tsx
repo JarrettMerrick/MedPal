@@ -11,9 +11,12 @@ import { useNavigate, useLocation } from 'react-router-dom';
 import { usePageParams } from '../../hooks/usePageParams';
 import { useCompositionInput } from '../../hooks/useCompositionInput';
 import { Table, Button, Input, Select, Tag, Typography, Space, Card, Empty, App, Flex, theme } from 'antd';
-import { PlusOutlined, EyeOutlined, EditOutlined, DeleteOutlined, LockOutlined } from '@ant-design/icons';
+import { PlusOutlined, EyeOutlined, EditOutlined, DeleteOutlined, LockOutlined, FilePdfOutlined } from '@ant-design/icons';
 import { getRegulations, getCategories, deleteRegulation } from '../../api/regulations';
 import type { Regulation, RegulationCategory } from '../../types/regulation';
+// [新增 2026-11-05] 制度 PDF 在线预览
+import { pickRegulationPdf } from '../../utils/regulationFile';
+import RegulationPdfPreview from '../../components/RegulationPdfPreview';
 import { formatDateTime } from '../../utils/time';
 import { useAuth } from '../../contexts/AuthContext';
 import { hasPermission, PERM_REGULATION_VIEW, PERM_REGULATION_CREATE, PERM_REGULATION_EDIT, PERM_REGULATION_DELETE } from '../../utils/permissions';
@@ -23,6 +26,13 @@ import PageHeader from '../../components/PageHeader';
 const { Text } = Typography;
 const { useToken } = theme;
 const PAGE_SIZE = 15;
+
+// [新增 2026-11-05] 审核状态展示（未发布的制度只对创建人 / 来源人 / 超管可见）
+const REVIEW_META: Record<string, { color: string; label: string; tip: string }> = {
+  pending: { color: 'gold', label: '待审核', tip: '待制度来源人审核确认，确认通过后才发布' },
+  approved: { color: 'green', label: '已发布', tip: '已通过制度来源人确认并发布' },
+  rejected: { color: 'red', label: '已驳回', tip: '来源人驳回，创建人修改后重新提交' },
+};
 
 const RegulationList: React.FC = () => {
   const { user } = useAuth();
@@ -35,6 +45,8 @@ const RegulationList: React.FC = () => {
   const [total, setTotal] = useState(0);
   const [categories, setCategories] = useState<RegulationCategory[]>([]);
   const [loading, setLoading] = useState(false);
+  // [新增 2026-11-05] 在线预览的目标（制度 ID + 文件 ID）
+  const [previewTarget, setPreviewTarget] = useState<{ regulationId: number; fileId: number; name: string } | null>(null);
 
   const { params, setParam, setParams } = usePageParams({
     page: '1',
@@ -117,25 +129,54 @@ const RegulationList: React.FC = () => {
     // [调整 2026-10-20] 列宽收紧（类别 140→120、版本 150→90、最后修改 170→150），
     // 为「制度名称」自适应列留出更多空间，1280 屏也不会横向滚动
     { title: '所属类别', dataIndex: 'category_name', key: 'category_name', width: 120, render: (v: string) => v ? <Tag color="blue">{v}</Tag> : '-' },
+    {
+      // [新增 2026-11-05] 审核状态：待审核 / 已驳回仅相关人可见
+      title: '状态', dataIndex: 'review_status', key: 'review_status', width: 90,
+      render: (v: string | null) => {
+        const meta = REVIEW_META[v || 'approved'] || REVIEW_META.approved;
+        return <Tag color={meta.color} title={meta.tip}>{meta.label}</Tag>;
+      },
+    },
     { title: '版本', dataIndex: 'version', key: 'version', width: 90, render: (v: string) => v || '-' },
     { title: '创建人', dataIndex: 'created_by', key: 'created_by', width: 100, render: (v: string) => v || '-' },
     { title: '最后修改', dataIndex: 'updated_at', key: 'updated_at', width: 150, render: (v: string) => v ? formatDateTime(v) : '-' },
     {
-      title: '操作', key: 'actions', width: 180,
-      render: (_: unknown, record: Regulation) => (
-        <Space size={4}>
-          <Button type="link" size="small" icon={<EyeOutlined />} onClick={() => navigate(`/regulations/view/${record.id}`, { state: { returnTo: location.pathname + location.search } })}>查看</Button>
-          {canEdit && <Button type="link" size="small" icon={<EditOutlined />} onClick={() => navigate(`/regulations/edit/${record.id}`, { state: { returnTo: location.pathname + location.search } })}>编辑</Button>}
-          {canDelete && <Button type="link" danger size="small" icon={<DeleteOutlined />} onClick={() => handleDelete(record.id, record.name)}>删除</Button>}
-        </Space>
-      ),
+      // [调整 2026-11-05] 增加「在线预览」：关联了 PDF 的制度可直接预览 PDF
+      title: '操作', key: 'actions', width: 280,
+      render: (_: unknown, record: Regulation) => {
+        const pdf = pickRegulationPdf(record.files);
+        return (
+          <Space size={4} wrap>
+            <Button type="link" size="small" icon={<EyeOutlined />} onClick={() => navigate(`/regulations/view/${record.id}`, { state: { returnTo: location.pathname + location.search } })}>查看</Button>
+            {pdf && (
+              <Button
+                type="link"
+                size="small"
+                icon={<FilePdfOutlined />}
+                onClick={() => setPreviewTarget({
+                  regulationId: record.id,
+                  fileId: pdf.file_id,
+                  name: pdf.name || `${record.name}.pdf`,
+                })}
+              >
+                在线预览
+              </Button>
+            )}
+            {/* [新增 2026-11-05] 待审核制度须来源人确认后才可修改 */}
+            {canEdit && (record.review_status || 'approved') !== 'pending' && (
+              <Button type="link" size="small" icon={<EditOutlined />} onClick={() => navigate(`/regulations/edit/${record.id}`, { state: { returnTo: location.pathname + location.search } })}>编辑</Button>
+            )}
+            {canDelete && <Button type="link" danger size="small" icon={<DeleteOutlined />} onClick={() => handleDelete(record.id, record.name)}>删除</Button>}
+          </Space>
+        );
+      },
     },
   ];
 
   return (
     <PageContainer>
       <PageHeader
-        title="制度查询"
+        title="上墙制度"
         extra={canCreate ? <Button type="primary" icon={<PlusOutlined />} onClick={() => navigate('/regulations/new', { state: { returnTo: location.pathname + location.search } })}>新增制度</Button> : undefined}
       />
 
@@ -176,6 +217,15 @@ const RegulationList: React.FC = () => {
           showTotal: (t) => `共 ${t} 条`,
           showSizeChanger: false,
         }}
+      />
+
+      {/* [新增 2026-11-05] PDF 在线预览弹窗 */}
+      <RegulationPdfPreview
+        open={previewTarget !== null}
+        regulationId={previewTarget?.regulationId}
+        fileId={previewTarget?.fileId}
+        fileName={previewTarget?.name}
+        onClose={() => setPreviewTarget(null)}
       />
     </PageContainer>
   );

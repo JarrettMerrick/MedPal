@@ -82,8 +82,7 @@ class UserResponse(BaseModel):
     user_type: str
     is_active: bool
     must_change_password: bool
-    # [新增 2026-11-02] 是否映射到外网：开启后下次基线同步自动开通外网账号
-    portal_enabled: bool = False
+    # [移除 2026-11-30] portal_enabled：MFRP 外网协作站下线，不再有外网映射状态。
     # [新增 2026-09-10] 是否为「系统中最后一个超级管理员」。
     # 为 True 时前端禁用删除/禁用/角色降级操作（后端同样强制校验），
     # 保证系统始终保留至少一个超级管理员账号。

@@ -178,14 +178,29 @@ export const getDesignFile = (id: number): Promise<DesignFileDetail> =>
 /** 上传文件到文件库（支持多选，单个失败不影响其余） */
 export const uploadDesignFiles = (
   files: File[],
-  options?: { category_id?: number; is_standard?: boolean; remark?: string },
+  options?: {
+    category_id?: number;
+    is_standard?: boolean;
+    remark?: string;
+    /** [新增 2026-11-04] 整体上传进度回调（0~100），用于全局进度弹窗 */
+    onProgress?: (percent: number) => void;
+  },
 ): Promise<{ created: { id: number; name: string; file_ext?: string }[]; errors: { filename?: string; detail: string }[]; total: number }> => {
   const formData = new FormData();
   files.forEach((file) => formData.append('files', file));
   if (options?.category_id) formData.append('category_id', String(options.category_id));
   if (options?.is_standard) formData.append('is_standard', 'true');
   if (options?.remark) formData.append('remark', options.remark);
-  return uploadApi.post('/files/upload', formData).then((r) => r.data);
+  return uploadApi
+    .post('/files/upload', formData, {
+      onUploadProgress: options?.onProgress
+        ? (event) => {
+          if (!event.total) return;
+          options.onProgress!(Math.round((event.loaded / event.total) * 100));
+        }
+        : undefined,
+    })
+    .then((r) => r.data);
 };
 
 /** 更新文件元数据（名称 / 分类 / 标准标记 / 备注 / 标签） */

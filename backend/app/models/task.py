@@ -50,8 +50,10 @@ STATUS_QUEUED = "queued"            # 排队（新建即进入，唯一参与排
 STATUS_COPY_CHECK = "copy_check"    # 核对文案
 STATUS_DESIGNING = "designing"      # 设计
 STATUS_REVIEWING = "reviewing"      # 待审核
+STATUS_REVISING = "revising"        # 需修改（审核不通过/验收不通过，回炉重做）
 STATUS_PENDING_PURCHASE = "pending_purchase"  # 待采购（仅需要制作的需求）
 STATUS_PURCHASING = "purchasing"    # 采购中
+STATUS_TO_CONFIRM = "to_confirm"    # 待验收（设计师填写验收明细后确认）
 # 任务完成（终态）。状态码沿用 installed，原因：
 #   1) 存量数据的 status 已是 installed，改码需要数据迁移且收益为零；
 #   2) 安装结算明细（design_task_install_items）与"验收完成"是同一件事，
@@ -65,8 +67,10 @@ ALL_STATUSES = (
     STATUS_COPY_CHECK,
     STATUS_DESIGNING,
     STATUS_REVIEWING,
+    STATUS_REVISING,
     STATUS_PENDING_PURCHASE,
     STATUS_PURCHASING,
+    STATUS_TO_CONFIRM,
     STATUS_INSTALLED,
     STATUS_CANCELLED,
 )
@@ -77,23 +81,31 @@ TERMINAL_STATUSES = (STATUS_INSTALLED, STATUS_CANCELLED)
 # 进行中（已离开排队队列但尚未终结）—— 列表页单独分组展示
 ACTIVE_STATUSES = (
     STATUS_COPY_CHECK, STATUS_DESIGNING, STATUS_REVIEWING,
-    STATUS_PENDING_PURCHASE, STATUS_PURCHASING,
+    STATUS_REVISING, STATUS_PENDING_PURCHASE, STATUS_PURCHASING,
+    STATUS_TO_CONFIRM,
 )
 
 # ── 状态流转白名单（服务层 change_status 强制校验） ───────────────────
 # 只描述「向前推进」的合法路径；作废（任意非终态 → cancelled）与
 # 终态回退（仅超级管理员，用于纠错）在服务层单独处理。
 #
-# reviewing → installed 之所以合法：不需要制作的需求没有采购与验收环节，
-# 审核通过即任务完成。是否需要制作由 task.need_production 判定，
-# 而不是由调用方决定，避免绕过表单开关。
+# [调整 2026-11-03] 新增审核回退（revising）与验收确认（to_confirm）：
+#   reviewing → revising   审核不通过，退回修改（回炉到 designing）
+#   reviewing → to_confirm 不需要制作的需求，审核通过后直接待验收
+#   purchasing → to_confirm 采购完成后进入待验收（不再直接完成）
+#   to_confirm → installed  验收确认通过（设计师填写验收明细后确认）
+#   to_confirm → revising   验收不通过，退回修改
 ALLOWED_TRANSITIONS = {
     STATUS_QUEUED: (STATUS_COPY_CHECK,),
     STATUS_COPY_CHECK: (STATUS_DESIGNING,),
     STATUS_DESIGNING: (STATUS_REVIEWING,),
-    STATUS_REVIEWING: (STATUS_PENDING_PURCHASE, STATUS_INSTALLED),
+    STATUS_REVIEWING: (
+        STATUS_PENDING_PURCHASE, STATUS_TO_CONFIRM, STATUS_REVISING,
+    ),
+    STATUS_REVISING: (STATUS_DESIGNING,),
     STATUS_PENDING_PURCHASE: (STATUS_PURCHASING,),
-    STATUS_PURCHASING: (STATUS_INSTALLED,),
+    STATUS_PURCHASING: (STATUS_TO_CONFIRM,),
+    STATUS_TO_CONFIRM: (STATUS_INSTALLED, STATUS_REVISING),
 }
 
 # 每个流转对应的操作名（审计日志 / 通知文案 / 前端按钮共用一份口径）
@@ -102,19 +114,25 @@ TRANSITION_ACTIONS = {
     (STATUS_COPY_CHECK, STATUS_DESIGNING): "文案核对完成",
     (STATUS_DESIGNING, STATUS_REVIEWING): "提交审核",
     (STATUS_REVIEWING, STATUS_PENDING_PURCHASE): "审核完成",
-    (STATUS_REVIEWING, STATUS_INSTALLED): "审核完成",
+    (STATUS_REVIEWING, STATUS_TO_CONFIRM): "审核通过",
+    (STATUS_REVIEWING, STATUS_REVISING): "退回修改",
+    (STATUS_REVISING, STATUS_DESIGNING): "重新设计",
     (STATUS_PENDING_PURCHASE, STATUS_PURCHASING): "提交采购单",
-    (STATUS_PURCHASING, STATUS_INSTALLED): "验收完成",
+    (STATUS_PURCHASING, STATUS_TO_CONFIRM): "采购完成",
+    (STATUS_TO_CONFIRM, STATUS_INSTALLED): "验收确认",
+    (STATUS_TO_CONFIRM, STATUS_REVISING): "验收不通过",
 }
 
 # ── 状态中文名（后端提示语与导出使用；前端另有一份用于界面映射） ─────────
 STATUS_LABELS = {
     STATUS_QUEUED: "排队",
     STATUS_COPY_CHECK: "核对文案",
-    STATUS_DESIGNING: "设计",
+    STATUS_DESIGNING: "设计中",
     STATUS_REVIEWING: "待审核",
-    STATUS_PENDING_PURCHASE: "待采购",
-    STATUS_PURCHASING: "采购中",
+    STATUS_REVISING: "需修改",
+    STATUS_PENDING_PURCHASE: "待下采购订单",
+    STATUS_PURCHASING: "采购处理中",
+    STATUS_TO_CONFIRM: "待验收",
     STATUS_INSTALLED: "任务完成",
     STATUS_CANCELLED: "已作废",
 }
@@ -123,23 +141,25 @@ STATUS_LABELS = {
 MEMBER_ROLE_APPLICANT = "applicant"  # 申请人（OA 提交人）
 MEMBER_ROLE_RELATED = "related"      # 相关人（需同步知晓的其他人）
 
-# ── 任务类型 ────────────────────────────────────────────────────────
-# [新增 2026-10-05] 品牌部的四类工作：标识 / 平面 / 拍摄 / 宣传。
-# 存英文短码、中文名只在展示层映射，便于以后扩展而不动存量数据。
-TASK_TYPE_SIGNAGE = "signage"        # 标识（各类标识牌 / 导视 / 标牌）
-TASK_TYPE_FLOORPLAN = "floorplan"    # 平面（平面图 / 布局图）
-TASK_TYPE_PHOTO = "photo"            # 拍摄（照片 / 视频拍摄）
-TASK_TYPE_PROMOTION = "promotion"    # 宣传（海报 / 展架 / 公众号等宣传物料）
+# ── 需求类型（原「任务类型」）────────────────────────────────────────
+# [新增 2026-10-05] 品牌部的四类工作：标识标牌 / 平面设计 / 视频拍摄 / 文案发表。
+# [调整 2026-11-04] 对外名称由「任务类型」改为「需求类型」，四类选项的中文名
+# 同步改为完整表述。英文短码保持不变（signage/floorplan/photo/promotion），
+# 因此存量数据无需迁移，仅展示层文案变化。
+TASK_TYPE_SIGNAGE = "signage"        # 标识标牌（各类标识牌 / 导视 / 标牌）
+TASK_TYPE_FLOORPLAN = "floorplan"    # 平面设计（平面图 / 布局图 / 视觉设计）
+TASK_TYPE_PHOTO = "photo"            # 视频拍摄（照片 / 视频拍摄）
+TASK_TYPE_PROMOTION = "promotion"    # 文案发表（文案撰写 / 公众号 / 宣传物料）
 
 TASK_TYPES = (
     TASK_TYPE_SIGNAGE, TASK_TYPE_FLOORPLAN, TASK_TYPE_PHOTO, TASK_TYPE_PROMOTION,
 )
 
 TASK_TYPE_LABELS = {
-    TASK_TYPE_SIGNAGE: "标识",
-    TASK_TYPE_FLOORPLAN: "平面",
-    TASK_TYPE_PHOTO: "拍摄",
-    TASK_TYPE_PROMOTION: "宣传",
+    TASK_TYPE_SIGNAGE: "标识标牌",
+    TASK_TYPE_FLOORPLAN: "平面设计",
+    TASK_TYPE_PHOTO: "视频拍摄",
+    TASK_TYPE_PROMOTION: "文案发表",
 }
 
 
@@ -180,13 +200,23 @@ class DesignTask(Base):
     status = Column(
         String(20), nullable=False, default=STATUS_QUEUED, index=True,
         comment="状态：queued 排队 / copy_check 核对文案 / designing 设计 / "
-                "reviewing 待审核 / pending_purchase 待采购 / purchasing 采购中 / "
+                "reviewing 待审核 / revising 需修改 / pending_purchase 待采购 / "
+                "purchasing 采购中 / to_confirm 待验收 / "
                 "installed 任务完成 / cancelled 已作废",
     )
 
     # ── 采购 ────────────────────────────────────────────────────────
     purchase_no = Column(String(64), nullable=True, comment="采购单号")
     purchase_owner = Column(String(64), nullable=True, comment="采购负责人账号（工号）")
+    # [新增 2026-11-03] 物资需求单号（下单采购时填写）
+    material_req_no = Column(String(64), nullable=True, comment="物资需求单号")
+    # [新增 2026-11-03] 采购 PR 单号（采购完成时填写，可选）
+    pr_no = Column(String(64), nullable=True, comment="采购 PR 单号")
+    # [新增 2026-11-03] 供应商名称（从系统供应商中选取，可选）
+    supplier_name = Column(String(200), nullable=True, comment="供应商名称")
+    # [新增 2026-11-03] 供应商联系人与电话（选供应商时快照，避免供应商信息变更后历史单据跟着变）
+    supplier_contact = Column(String(100), nullable=True, comment="供应商联系人")
+    supplier_phone = Column(String(50), nullable=True, comment="供应商电话")
 
     # ── 安装结算 ────────────────────────────────────────────────────
     install_total = Column(Float, nullable=True, comment="安装总价（安装明细自动合计，仅品牌部可见）")
@@ -240,9 +270,11 @@ class DesignTask(Base):
     copy_check_at = Column(DateTime, nullable=True, comment="进入「核对文案」时间")
     designing_at = Column(DateTime, nullable=True, comment="进入「设计」时间")
     reviewing_at = Column(DateTime, nullable=True, comment="进入「待审核」时间")
+    revising_at = Column(DateTime, nullable=True, comment="进入「需修改」时间")
     # [新增 2026-10-17] 待采购环节的进入时间（不需要制作的需求不会写入）
     pending_purchase_at = Column(DateTime, nullable=True, comment="进入「待采购」时间")
     purchasing_at = Column(DateTime, nullable=True, comment="进入「采购中」时间")
+    to_confirm_at = Column(DateTime, nullable=True, comment="进入「待验收」时间")
     installed_at = Column(DateTime, nullable=True, comment="进入「任务完成」时间")
 
     # ── 作废 ────────────────────────────────────────────────────────
@@ -273,6 +305,11 @@ class DesignTask(Base):
     attachments = relationship(
         "DesignTaskAttachment", back_populates="task", cascade="all, delete-orphan",
         order_by="DesignTaskAttachment.id",
+    )
+    # [新增 2026-11-04] 设计文件审核历史：逐份逐轮留痕，附件被清理后仍保留
+    file_reviews = relationship(
+        "DesignFileReview", back_populates="task", cascade="all, delete-orphan",
+        order_by="DesignFileReview.id",
     )
     file_refs = relationship(
         "DesignTaskFileRef", back_populates="task", cascade="all, delete-orphan",
@@ -379,7 +416,54 @@ class DesignTaskAttachment(Base):
     )
     created_at = Column(DateTime, default=utc_now, comment="上传时间（UTC）")
 
+    # ── [新增 2026-11-04] 设计文件逐份审核 ──────────────────────────
+    # 仅 purpose='design_file' 的行使用；其余用途恒为 NULL。
+    # 审核通过的文件才登记进「文件管理」，未通过/待审核的只挂在任务上。
+    review_status = Column(
+        String(16), nullable=True,
+        comment="设计文件审核状态：pending 待审核 / approved 已通过 / rejected 已退回",
+    )
+    review_remark = Column(String(500), nullable=True, comment="退回原因")
+    reviewed_by = Column(String(64), nullable=True, comment="审核人工号")
+    reviewed_at = Column(DateTime, nullable=True, comment="审核时间（UTC）")
+    review_round = Column(
+        Integer, nullable=False, default=1, server_default="1",
+        comment="审核轮次（同一文件多轮退回时递增）",
+    )
+    # [新增 2026-11-04] 退回文件的保留期治理标记，便于定时任务筛选与留痕
+    rejected_at = Column(DateTime, nullable=True, comment="被退回时间（保留期起算点）")
+    compressed_at = Column(DateTime, nullable=True, comment="退回文件压缩时间（满 90 天）")
+    purged_at = Column(DateTime, nullable=True, comment="退回文件清理时间（满 365 天）")
+
     task = relationship("DesignTask", back_populates="attachments")
+
+
+class DesignFileReview(Base):
+    """[新增 2026-11-04] 设计文件审核历史（逐份逐轮留痕）。
+
+    与附件上的 review_status 的区别：
+      - 附件字段表示**当前**审核结论，供列表/详情快速展示；
+      - 本表记录**每一轮**判定（谁、何时、通过还是退回、为什么），
+        文件被 365 天清理后本表仍保留，保证审核过程可追溯。
+    """
+
+    __tablename__ = "design_file_reviews"
+
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    task_id = Column(
+        Integer, ForeignKey("design_tasks.id", ondelete="CASCADE"), nullable=False, index=True,
+    )
+    # 清理后附件记录会消失，故不设外键约束，仅保留可空 ID 便于追溯
+    attachment_id = Column(Integer, nullable=True, index=True, comment="附件 ID（清理后置空）")
+    file_name = Column(String(255), nullable=True, comment="审核时的文件名快照")
+    round = Column(Integer, nullable=False, default=1, comment="审核轮次")
+    result = Column(String(16), nullable=False, comment="approved 通过 / rejected 退回")
+    remark = Column(String(500), nullable=True, comment="退回原因或审核说明")
+    reviewer_id = Column(String(64), nullable=True, comment="审核人工号")
+    reviewer_name = Column(String(100), nullable=True, comment="审核人姓名快照")
+    created_at = Column(DateTime, default=utc_now, comment="判定时间（UTC）")
+
+    task = relationship("DesignTask", back_populates="file_reviews")
 
 
 class DesignTaskTimeline(Base):

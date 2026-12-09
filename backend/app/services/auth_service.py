@@ -311,6 +311,64 @@ def is_token_revoked(db: Session, token: str) -> bool:
     return True
 
 
+# ==================== refresh token 重用检测（令牌家族）====================
+# [新增 2026-11-30 / 安全]
+# 原实现只做到「轮换 + 旧令牌入黑名单」：攻击者窃取 refresh token 后抢先刷新，
+# 拿到新令牌继续使用；真实用户下一次刷新被拒、被迫重新登录，而**窃取者的会话
+# 不受任何影响**，系统也毫无感知 —— 用户只会觉得"莫名掉线"。
+#
+# OAuth 2.0 Security BCP 要求：检测到「已轮换的令牌在宽限期外被再次使用」即判定
+# 凭据泄漏，吊销**整个令牌家族**。本组函数实现该语义，复用 token_blacklist 表，
+# 不新增表与列（DB-10 只增不删）：家族吊销记录以 family_id 作为 token 值、
+# reason="family_revoked" 存储。
+FAMILY_REVOKED_REASON = "family_revoked"
+
+
+def is_token_family_revoked(db: Session, family_id: str) -> bool:
+    """该 refresh 令牌家族是否已被吊销（泄漏确认后全家族失效）。"""
+    if not family_id:
+        return False
+    return db.query(TokenBlacklist).filter(
+        TokenBlacklist.token == family_id,
+        TokenBlacklist.reason == FAMILY_REVOKED_REASON,
+    ).first() is not None
+
+
+def is_refresh_token_reused(db: Session, token: str) -> bool:
+    """该 refresh token 是否构成「重用」：已因轮换入黑名单且超出宽限期。
+
+    与 `is_token_revoked` 的区别：后者只回答"能不能用"，本函数回答
+    "这次使用是不是泄漏信号"。宽限期内（多标签页并发刷新）不算重用。
+    """
+    entry = db.query(TokenBlacklist).filter(TokenBlacklist.token == token).first()
+    if entry is None or entry.reason != "rotated":
+        return False
+    created = entry.created_at or utc_now()
+    return (utc_now() - created).total_seconds() > ROTATION_GRACE_SECONDS
+
+
+def revoke_token_family(db: Session, family_id: str, employee_id: str | None) -> None:
+    """吊销整个 refresh token 家族。
+
+    expires_at 取最长的「记住我」有效期：家族内可能同时存在普通与记住我两类
+    令牌，取短的那个会让清理任务提前删掉吊销记录，使泄漏令牌重新变可用。
+    """
+    if not family_id:
+        return
+    existing = db.query(TokenBlacklist).filter(TokenBlacklist.token == family_id).first()
+    if existing:
+        return
+    from app.config import settings
+    db.add(TokenBlacklist(
+        token=family_id,
+        token_type="refresh",
+        employee_id=employee_id,
+        reason=FAMILY_REVOKED_REASON,
+        expires_at=utc_now() + timedelta(days=settings.remember_me_refresh_token_expire_days),
+    ))
+    db.commit()
+
+
 def cleanup_expired_blacklist(db: Session) -> int:
     """清理过期的黑名单条目"""
     now = utc_now()

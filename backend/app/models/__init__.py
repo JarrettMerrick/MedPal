@@ -53,12 +53,7 @@ from app.models.ops import (
 from app.models.announcement import Announcement, AnnouncementRead
 # [新增 2026-10-21] 宣传物料（品牌协作 → 宣传物料：视频/折页/手册/Logo/PPT/照片）
 from app.models.promo_material import PromoMaterial
-# [新增 2026-10-23] 标识采集包导入批次（外网 H5 采集 → 摆渡 → 内网批量导入）
-from app.models.signage_import import SignageImportBatch
-# [新增 2026-10-30] 外网协作站：基线 / 回传批次 / 账号映射 / 异常待确认
-from app.models.portal_sync import (
-    PortalBaseline, PortalBaselineSeq, PortalExternalUser, PortalImportBatch,
-    PortalImportItem, PortalInspectionReview,
-)
+# [移除 2026-11-30] 标识采集包导入批次（signage_import）与外网协作站（portal_sync）模型：
+# MFRP 功能整体下线，对应模型文件已删除。
 
-__all__ = ["Base", "User", "Staff", "Department", "DepartmentSpecialty", "SpecialtyImage", "DepartmentEquipment", "EquipmentImage", "ModificationHistory", "Role", "Permission", "StaffCard", "Notification", "UploadSession", "ExportPackage", "Regulation", "RegulationCategory", "RegulationHistory", "TokenBlacklist", "SystemConfig", "UserDepartmentScope", "SystemLog", "Signage", "FloorPlan", "SignagePoint", "SignagePhoto", "SignageHistory", "SignageInspection", "Campus", "Building", "Floor", "Area", "SignageCategory", "Supplier", "SignageImportBatch", "RateLimitRecord", "RegistrationRequest", "Message", "MessageRecipient", "MessageTag", "StaffChangeRequest", "PasswordResetTask", "NotificationRule", "FileTag", "DesignFile", "DesignFileTag", "DesignFileVersion", "Announcement", "AnnouncementRead", "PromoMaterial", "PortalBaseline", "PortalBaselineSeq", "PortalImportBatch", "PortalImportItem", "PortalExternalUser", "PortalInspectionReview"]
+__all__ = ["Base", "User", "Staff", "Department", "DepartmentSpecialty", "SpecialtyImage", "DepartmentEquipment", "EquipmentImage", "ModificationHistory", "Role", "Permission", "StaffCard", "Notification", "UploadSession", "ExportPackage", "Regulation", "RegulationCategory", "RegulationHistory", "TokenBlacklist", "SystemConfig", "UserDepartmentScope", "SystemLog", "Signage", "FloorPlan", "SignagePoint", "SignagePhoto", "SignageHistory", "SignageInspection", "Campus", "Building", "Floor", "Area", "SignageCategory", "Supplier", "RateLimitRecord", "RegistrationRequest", "Message", "MessageRecipient", "MessageTag", "StaffChangeRequest", "PasswordResetTask", "NotificationRule", "FileTag", "DesignFile", "DesignFileTag", "DesignFileVersion", "Announcement", "AnnouncementRead", "PromoMaterial"]

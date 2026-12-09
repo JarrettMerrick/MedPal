@@ -206,10 +206,11 @@ const AnnouncementList: React.FC = () => {
         locale={{ emptyText: <Empty description="暂无公告" /> }}
       />
 
-      {/* 查看公告（历史模式：可关闭，点击「我已阅读」记录已读） */}
+      {/* 查看公告（历史模式：右侧抽屉打开，长公告完整展示；点击「我已阅读」记录已读） */}
       <AnnouncementModal
         open={viewOpen}
         announcement={viewItem}
+        asDrawer
         onClose={() => setViewOpen(false)}
         onConfirmed={() => { setViewOpen(false); void load(); }}
       />

@@ -445,7 +445,7 @@ const SignageForm: React.FC<SignageFormProps> = ({ recordHistory = false }) => {
             uploadSignagePhoto(newSignageId, localDesignFile, 'design')
               .then(result => {
                 setDesignPhotoUrl(result.file_path);
-                console.log('设计文件上传成功');
+                // [调整 2026-11-30] 移除调试输出（OBS-02：禁调试输出进主干）
               })
               .catch(error => {
                 console.error('设计文件上传失败:', error);
@@ -459,7 +459,7 @@ const SignageForm: React.FC<SignageFormProps> = ({ recordHistory = false }) => {
             uploadSignagePhoto(newSignageId, localInstallationFile, 'installation')
               .then(result => {
                 setInstallationPhotoUrl(result.file_path);
-                console.log('现场照片上传成功');
+                // [调整 2026-11-30] 移除调试输出（OBS-02：禁调试输出进主干）
               })
               .catch(error => {
                 console.error('现场照片上传失败:', error);

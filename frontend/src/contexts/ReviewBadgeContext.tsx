@@ -5,7 +5,8 @@
  * 待审核数量 Provider（「信息审核」菜单角标 + 页内 Tab 角标的单一数据源）。
  *
  * [新增 2026-09-15] 需求：左侧「信息审核」菜单显示未审核条数（红底白字），
- * 「信息审核」页面顶部的「账号注册审核」「信息变更审核」两个 Tab 采用同一原则。
+ * 「信息审核」页面顶部的各个 Tab 采用同一原则。
+ * [调整 2026-11-05] 新增「制度审核」：统计「我作为制度来源人待确认」的数量。
  *
  * 设计要点：
  * - **单一数据源**：菜单与页内 Tab 共同消费本 context。若各自拉取，会出现
@@ -25,9 +26,13 @@ import React, {
   createContext, useCallback, useContext, useEffect, useRef, useState,
 } from 'react';
 import { useAuth } from './AuthContext';
-import { hasPermission, PERM_STAFF_APPROVE, PERM_USER_APPROVE } from '../utils/permissions';
+import {
+  hasPermission, PERM_REGULATION_VIEW, PERM_STAFF_APPROVE, PERM_USER_APPROVE,
+} from '../utils/permissions';
 import { getRegistrationPendingCount } from '../api/registration';
 import { getStaffChangePendingCount } from '../api/staffChanges';
+// [新增 2026-11-05] 制度审核：待「我作为制度来源人」确认的数量
+import { getRegulationReviewPendingCount } from '../api/regulations';
 
 /** 轮询间隔（毫秒） */
 const POLL_INTERVAL = 60000;
@@ -37,7 +42,9 @@ interface ReviewBadgeState {
   registerCount: number;
   /** 信息变更审核：待审数量 */
   changeCount: number;
-  /** 两项合计（菜单角标用；无权限的项按 0 计入） */
+  /** [新增 2026-11-05] 制度审核：待我确认的制度数量 */
+  regulationCount: number;
+  /** 各项合计（菜单角标用；无权限的项按 0 计入） */
   total: number;
   /** 立即重新拉取（审核通过/驳回后调用，使菜单与 Tab 角标即时更新） */
   refresh: () => Promise<void>;
@@ -46,6 +53,7 @@ interface ReviewBadgeState {
 const ReviewBadgeContext = createContext<ReviewBadgeState>({
   registerCount: 0,
   changeCount: 0,
+  regulationCount: 0,
   total: 0,
   refresh: async () => {},
 });
@@ -56,10 +64,13 @@ export const ReviewBadgeProvider: React.FC<{ children: React.ReactNode }> = ({ c
   const { user, isAuthenticated } = useAuth();
   const [registerCount, setRegisterCount] = useState(0);
   const [changeCount, setChangeCount] = useState(0);
+  const [regulationCount, setRegulationCount] = useState(0);
 
   // 权限判定：与菜单显隐、Tab 显隐使用同一套权限点，保证「能看到才去拉」
   const canApproveRegister = hasPermission(user, PERM_USER_APPROVE);
   const canApproveChange = hasPermission(user, PERM_STAFF_APPROVE);
+  // [新增 2026-11-05] 制度来源人可能没有审核类权限，按「能查看制度」判定
+  const canReviewRegulation = hasPermission(user, PERM_REGULATION_VIEW);
 
   // 防重入：轮询与窗口聚焦可能同时触发，避免并发请求交错写入造成数字抖动
   const inFlightRef = useRef(false);
@@ -67,31 +78,35 @@ export const ReviewBadgeProvider: React.FC<{ children: React.ReactNode }> = ({ c
   const refresh = useCallback(async () => {
     if (!isAuthenticated) return;
     // 两项权限都没有：无需请求（正常情况下也不会看到该菜单）
-    if (!canApproveRegister && !canApproveChange) {
+    if (!canApproveRegister && !canApproveChange && !canReviewRegulation) {
       setRegisterCount(0);
       setChangeCount(0);
+      setRegulationCount(0);
       return;
     }
     if (inFlightRef.current) return;
     inFlightRef.current = true;
     try {
-      const [reg, chg] = await Promise.all([
-        // 单项失败返回 null，保留该 Tab 上一次的数值，不影响另一项刷新
+      const [reg, chg, rule] = await Promise.all([
+        // 单项失败返回 null，保留该 Tab 上一次的数值，不影响其它项刷新
         canApproveRegister ? getRegistrationPendingCount().catch(() => null) : Promise.resolve(null),
         canApproveChange ? getStaffChangePendingCount().catch(() => null) : Promise.resolve(null),
+        canReviewRegulation ? getRegulationReviewPendingCount().catch(() => null) : Promise.resolve(null),
       ]);
       if (reg !== null) setRegisterCount(reg);
       if (chg !== null) setChangeCount(chg);
+      if (rule !== null) setRegulationCount(rule);
     } finally {
       inFlightRef.current = false;
     }
-  }, [isAuthenticated, canApproveRegister, canApproveChange]);
+  }, [isAuthenticated, canApproveRegister, canApproveChange, canReviewRegulation]);
 
   // 登录态 / 权限变化时：拉取一次；未登录时清零（避免残留上一账号的待办数）
   useEffect(() => {
     if (!isAuthenticated) {
       setRegisterCount(0);
       setChangeCount(0);
+      setRegulationCount(0);
       return;
     }
     refresh();
@@ -115,7 +130,8 @@ export const ReviewBadgeProvider: React.FC<{ children: React.ReactNode }> = ({ c
   const value: ReviewBadgeState = {
     registerCount,
     changeCount,
-    total: registerCount + changeCount,
+    regulationCount,
+    total: registerCount + changeCount + regulationCount,
     refresh,
   };
 

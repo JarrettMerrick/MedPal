@@ -17,7 +17,7 @@ import React, { useCallback, useEffect, useMemo, useState } from 'react';
 // [修复 2026-09-17] 移除静态 message：改用 App.useApp() 实例（静态方法无法消费动态主题）。
 // Modal 仍用于上传弹窗的 <Modal> JSX，保留导入。
 import {
-  App, Button, Card, Col, DatePicker, Input, Modal, Popconfirm, Row, Select, Space, Table,
+  Alert, App, Button, Card, Col, DatePicker, Input, Modal, Popconfirm, Row, Select, Space, Table,
   Tag, Tooltip, Typography, Upload,
 } from 'antd';
 import type { ColumnsType } from 'antd/es/table';
@@ -31,9 +31,11 @@ import type { Dayjs } from 'dayjs';
 import { getErrorMessage } from '../../api/client';
 
 import { useAuth } from '../../contexts/AuthContext';
+// [新增 2026-11-04] 上传进度统一走全局弹窗
+import { useUploadProgress } from '../../contexts/UploadProgressContext';
 import {
   hasPermission, PERM_FILE_DELETE, PERM_FILE_EDIT, PERM_FILE_UPLOAD, PERM_FILE_VIEW,
-  PERM_SIGNAGE_CATEGORY,
+  PERM_FILE_VIEW_ALL, PERM_SIGNAGE_CATEGORY,
 } from '../../utils/permissions';
 import {
   batchDeleteFiles, batchPurgeFiles, batchRestoreFiles, batchSetCategory, batchSetStandard,
@@ -90,12 +92,16 @@ const DesignFileManager: React.FC = () => {
   const canUpload = hasPermission(user, PERM_FILE_UPLOAD);
   const canEdit = hasPermission(user, PERM_FILE_EDIT);
   const canDelete = hasPermission(user, PERM_FILE_DELETE);
+  // [新增 2026-11-04] 无「查看全部文件」权限时，后端只返回本人上传的与被制度/宣传物料引用的文件
+  const canViewAllFiles = hasPermission(user, PERM_FILE_VIEW_ALL);
   // [新增 2026-09-17] 分类沿用「标识设置 → 标识分类」：本页只读，
   // 仅对拥有标识分类维护权限的账号展示「维护」跳转入口
   const canManageCategory = hasPermission(user, PERM_SIGNAGE_CATEGORY);
   // [修复 2026-09-17] 从 App context 获取 message / modal 实例：
   // 静态方法无法消费 ConfigProvider 的动态主题（控制台会给出提示）
   const { message, modal } = App.useApp();
+  // [新增 2026-11-04] 上传进度统一走全局弹窗
+  const { trackUpload } = useUploadProgress();
 
   // 检索条件
   const [selection, setSelection] = useState<CategorySelection>({ kind: 'all' });
@@ -331,10 +337,15 @@ const DesignFileManager: React.FC = () => {
     }
     setUploading(true);
     try {
-      const result = await uploadDesignFiles(files, {
-        category_id: uploadCategoryId,
-        is_standard: uploadStandard,
-      });
+      // [新增 2026-11-04] 上传进度统一在全局弹窗展示
+      const result = await trackUpload(
+        files.length === 1 ? files[0].name : `${files.length} 个文件`,
+        (onProgress) => uploadDesignFiles(files, {
+          category_id: uploadCategoryId,
+          is_standard: uploadStandard,
+          onProgress,
+        }),
+      );
       if (result.errors.length) {
         modal.warning({
           title: `上传完成：成功 ${result.total} 个，失败 ${result.errors.length} 个`,
@@ -521,6 +532,17 @@ const DesignFileManager: React.FC = () => {
           </Space>
         }
       />
+
+      {/* [新增 2026-11-04] 可见范围提示：没有「查看全部文件」权限时说明为什么列表不全 */}
+      {!canViewAllFiles && (
+        <Alert
+          type="info"
+          showIcon
+          style={{ marginBottom: 12 }}
+          message="当前仅展示与你相关的文件"
+          description="未授予「查看全部文件」权限时，只能看到本人上传的文件，以及被制度、宣传物料引用的文件。需要查看全部请联系系统管理员在角色管理中授权。"
+        />
+      )}
 
       <Row gutter={16} align="stretch">
         {/* 左栏：分类树 */}

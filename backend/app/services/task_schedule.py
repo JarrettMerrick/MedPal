@@ -34,7 +34,7 @@ from sqlalchemy.orm import Session
 from app.models.task import (
     ACTIVE_STATUSES, STATUS_CANCELLED, STATUS_COPY_CHECK, STATUS_DESIGNING,
     STATUS_INSTALLED, STATUS_PENDING_PURCHASE, STATUS_PURCHASING, STATUS_QUEUED,
-    STATUS_REVIEWING, DesignTask,
+    STATUS_REVIEWING, STATUS_REVISING, STATUS_TO_CONFIRM, DesignTask,
 )
 from app.workday import add_workdays, to_date, workdays_between
 
@@ -163,17 +163,19 @@ def collect_stats(db: Session, window_days: int = CAPACITY_WINDOW_DAYS) -> dict:
     durations: dict[str, list[int]] = defaultdict(list)
     totals: list[int] = []
     for task in completed:
-        # [调整 2026-10-17] 不需要制作的需求没有「待采购 / 采购中」两段，
-        # 其「待审核」直接接到任务完成；否则审核段会因为 pending_purchase_at 为空而丢失。
-        review_end = "pending_purchase_at" if task.pending_purchase_at else "installed_at"
+        # [调整 2026-11-03] 不需要制作的需求没有「待采购 / 采购中」两段，
+        # 其「待审核」直接接到「待验收」；否则审核段会因为 pending_purchase_at 为空而丢失。
+        review_end = "pending_purchase_at" if task.pending_purchase_at else "to_confirm_at"
         # 状态 → (进入该状态的时间字段, 下一个时间字段)
         segments = (
             (STATUS_QUEUED, "queued_at", "copy_check_at"),
             (STATUS_COPY_CHECK, "copy_check_at", "designing_at"),
             (STATUS_DESIGNING, "designing_at", "reviewing_at"),
             (STATUS_REVIEWING, "reviewing_at", review_end),
+            (STATUS_REVISING, "revising_at", "designing_at"),
             (STATUS_PENDING_PURCHASE, "pending_purchase_at", "purchasing_at"),
-            (STATUS_PURCHASING, "purchasing_at", "installed_at"),
+            (STATUS_PURCHASING, "purchasing_at", "to_confirm_at"),
+            (STATUS_TO_CONFIRM, "to_confirm_at", "installed_at"),
         )
         start_end = []
         for status, start_field, end_field in segments:

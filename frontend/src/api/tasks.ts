@@ -31,7 +31,7 @@ export interface TaskQuery {
   applicant?: string;
   /** 按项目负责人筛选 */
   owner?: string;
-  /** [新增 2026-10-05] 按任务类型筛选 */
+  /** [新增 2026-10-05] 按需求类型筛选 */
   task_type?: string;
   keyword?: string;
   /** 需求时间区间（YYYY-MM-DD，含截止当天） */
@@ -99,21 +99,41 @@ export const deleteTask = (id: number) =>
   api.delete<{ message: string }>(`/tasks/${id}`).then((r) => r.data);
 
 export interface PurchasePayload {
-  purchase_no?: string | null;
+  /** [调整 2026-11-03] 原「采购单号」改为「物资需求单号」，与需求卡片同号 */
+  material_req_no?: string | null;
   purchase_owner?: string | null;
   items: PurchaseItem[];
+}
+
+/** [新增 2026-11-04] 单个设计文件的审核判定 */
+export interface DesignFileReviewDecision {
+  attachment_id: number;
+  result: 'approved' | 'rejected';
+  remark?: string | null;
 }
 
 export const changeTaskStatus = (
   id: number,
   toStatus: string,
-  options?: { remark?: string | null; purchase?: PurchasePayload; install?: { items: InstallItem[] } },
+  options?: {
+    remark?: string | null;
+    purchase?: PurchasePayload;
+    install?: { items: InstallItem[] };
+    /** [新增 2026-11-03] 采购 PR 单号（采购完成时可选填写） */
+    pr_no?: string | null;
+    /** [新增 2026-11-03] 供应商名称（采购完成时可选填写） */
+    supplier_name?: string | null;
+    /** [新增 2026-11-04] 「无需审核」显式跳过审核文件必填校验 */
+    skip_review?: boolean;
+    /** [新增 2026-11-04] 设计文件逐份判定（必须覆盖全部待审核文件） */
+    design_file_reviews?: DesignFileReviewDecision[];
+  },
 ) =>
   api.post<{ message: string }>(`/tasks/${id}/status`, { to_status: toStatus, ...(options || {}) })
     .then((r) => r.data);
 
-export const savePurchase = (id: number, data: PurchasePayload) =>
-  api.put<{ message: string }>(`/tasks/${id}/purchase`, data).then((r) => r.data);
+// [调整 2026-11-04] 移除 savePurchase：采购信息只能随「提交采购单 / 采购完成」流转提交，
+// 后端 PUT /tasks/{id}/purchase 已同步禁用，前端不再保留可绕过的调用入口。
 
 export const saveInstall = (id: number, items: InstallItem[]) =>
   api.put<{ message: string }>(`/tasks/${id}/install`, { items }).then((r) => r.data);
@@ -137,7 +157,7 @@ export const deleteTaskFileRef = (taskId: number, refId: number) =>
 export const uploadTaskAttachment = (
   id: number,
   file: File,
-  purpose: 'attachment' | 'review_shot' = 'attachment',
+  purpose: 'attachment' | 'review_shot' | 'design_file' | 'acceptance_image' = 'attachment',
 ) => {
   const form = new FormData();
   form.append('file', file);
@@ -152,18 +172,63 @@ export const uploadTaskAttachment = (
 export const deleteTaskAttachment = (taskId: number, attachmentId: number) =>
   api.delete<{ message: string }>(`/tasks/${taskId}/attachments/${attachmentId}`).then((r) => r.data);
 
-/** [新增 2026-10-30] 需求是否随 baseline 共享到外网 */
-export const setTaskExternalVisible = (taskId: number, visible: boolean) =>
-  api.patch<{ id: number; external_visible: boolean }>(
-    `/tasks/${taskId}/external-visible`, { visible },
-  ).then((r) => r.data);
+// ── [新增 2026-11-04] 任务附件分片上传（断点续传 + 进度） ─────────────────
 
-/** [新增 2026-10-30] 附件是否允许随 baseline 下发到外网 */
-export const setTaskAttachmentExternalVisible = (taskId: number, attachmentId: number, visible: boolean) =>
-  api.patch<{ id: number; external_visible: boolean }>(
-    `/tasks/${taskId}/attachments/${attachmentId}/external-visible`,
-    { visible },
-  ).then((r) => r.data);
+export interface TaskUploadInit {
+  upload_id: string;
+  chunk_size: number;
+  total_chunks: number;
+  received_chunks: number[];
+}
+
+export interface TaskUploadStatus {
+  upload_id: string;
+  chunk_size: number;
+  total_chunks: number;
+  received_chunks: number[];
+  progress: number;
+  status: string;
+}
+
+export const initTaskAttachmentUpload = (
+  taskId: number, fileName: string, fileSize: number, purpose: string,
+) => {
+  const form = new FormData();
+  form.append('file_name', fileName);
+  form.append('file_size', String(fileSize));
+  form.append('purpose', purpose);
+  return uploadApi.post<TaskUploadInit>(`/tasks/${taskId}/attachments/init`, form).then((r) => r.data);
+};
+
+export const getTaskAttachmentUploadStatus = (taskId: number, uploadId: string) =>
+  uploadApi
+    .get<TaskUploadStatus>(`/tasks/${taskId}/attachments/upload/${uploadId}`)
+    .then((r) => r.data);
+
+export const uploadTaskAttachmentChunk = (
+  taskId: number, uploadId: string, chunkIndex: number, chunk: Blob,
+  onChunkProgress?: (loadedInChunk: number, totalInChunk: number) => void,
+) => {
+  const form = new FormData();
+  form.append('file', chunk, `chunk_${chunkIndex}`);
+  return uploadApi
+    .post(`/tasks/${taskId}/attachments/upload/${uploadId}/chunk/${chunkIndex}`, form, {
+      onUploadProgress: onChunkProgress
+        ? (event) => onChunkProgress(event.loaded, event.total || chunk.size)
+        : undefined,
+    })
+    .then((r) => r.data);
+};
+
+export const completeTaskAttachmentUpload = (taskId: number, uploadId: string) =>
+  uploadApi
+    .post<{ id: number; file_name: string; file_path: string; purpose?: string }>(
+      `/tasks/${taskId}/attachments/upload/${uploadId}/complete`,
+    )
+    .then((r) => r.data);
+
+// [移除 2026-11-30] setTaskExternalVisible / setTaskAttachmentExternalVisible：
+// MFRP 外网协作站下线，后端 external-visible 端点已删除。
 
 export const getMonthlyReport = (year: number) =>
   api.get<MonthlyReport>('/tasks/report/monthly', { params: { year } }).then((r) => r.data);

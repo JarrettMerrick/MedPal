@@ -47,7 +47,7 @@ SENSITIVE_READ_KEYS = frozenset({DEFAULT_PASSWORD_TEMPLATE_KEY})
 
 # ── 功能开关配置 key ──────────────────────────────────────────────
 # [新增 2026-09-14] 「系统设置 → 功能开关」控制的**单位级**功能启停。
-# 取值统一规范化为 "1"（启用）/ "0"（停用），默认启用（升级后行为不倒退）。
+# 取值统一规范化为 "1"（启用）/ "0"（停用），默认状态见下方 FEATURE_DEFAULT_ENABLED。
 #
 # 与权限点的两层关系（两者都通过才放行）：
 #   1) 功能开关：整个单位是否启用该功能 —— 单位级，在「功能开关」页配置；
@@ -64,8 +64,7 @@ FEATURE_FILE_KEY = "feature_file_enabled"
 FEATURE_ANNOUNCEMENT_KEY = "feature_announcement_enabled"
 # [新增 2026-10-21] 宣传物料（品牌协作 → 宣传物料：医院标准宣传素材集中管理）
 FEATURE_PROMO_KEY = "feature_promo_enabled"
-# [新增 2026-11-02] 公网服务：MFRP服务（采集包导入 + 外网同步）总开关
-FEATURE_MFRP_KEY = "feature_mfrp_enabled"
+# [移除 2026-11-30] FEATURE_MFRP_KEY（MFRP服务开关）：功能已整体下线。
 # 功能标识 → 配置 key。对外统一用 "messages" / "signage" / "regulation" / "tasks" /
 # "file" / "announcement" 这一套名称，使设置页、公开接口、权限点与接口依赖共用同一份定义。
 FEATURE_CONFIG_KEYS = {
@@ -76,7 +75,6 @@ FEATURE_CONFIG_KEYS = {
     "file": FEATURE_FILE_KEY,
     "announcement": FEATURE_ANNOUNCEMENT_KEY,
     "promo": FEATURE_PROMO_KEY,
-    "mfrp": FEATURE_MFRP_KEY,
 }
 # 功能中文名（用于接口 403 提示与设置页展示）
 FEATURE_LABELS = {
@@ -87,13 +85,30 @@ FEATURE_LABELS = {
     "file": "文件管理",
     "announcement": "系统公告",
     "promo": "宣传物料",
-    "mfrp": "MFRP服务",
 }
+# [调整 2026-11-30] 功能开关默认状态：未配置时的兜底值，同时作为初始化种子值。
+# 按需求：标识平面与标识设置 / 协作需求 / 文件管理 / 系统公告 / 宣传物料
+# 默认关闭；站内信 / 制度牌保持默认开启。
+FEATURE_DEFAULT_ENABLED = {
+    "messages": True,
+    "signage": False,
+    "regulation": True,
+    "tasks": False,
+    "file": False,
+    "announcement": False,
+    "promo": False,
+}
+# 默认关闭的功能标识：初始化与存量默认值对齐共用，顺序跟随 FEATURE_CONFIG_KEYS
+FEATURE_DEFAULT_DISABLED = tuple(
+    name for name in FEATURE_CONFIG_KEYS if not FEATURE_DEFAULT_ENABLED[name]
+)
+# 功能开关对应的配置 key 集合：这些 key 的变更不发站内信（见 routers/system_config.py）
+FEATURE_CONFIG_KEY_SET = frozenset(FEATURE_CONFIG_KEYS.values())
 # 开关类配置：写入时统一规范化为 "1"/"0"
 SWITCH_CONFIG_KEYS = frozenset({
     REGISTRATION_ENABLED_KEY, FEATURE_MESSAGES_KEY, FEATURE_SIGNAGE_KEY,
     FEATURE_REGULATION_KEY, FEATURE_TASKS_KEY, FEATURE_FILE_KEY,
-    FEATURE_ANNOUNCEMENT_KEY, FEATURE_PROMO_KEY, FEATURE_MFRP_KEY,
+    FEATURE_ANNOUNCEMENT_KEY, FEATURE_PROMO_KEY,
 })
 
 # [改进/S1] 系统配置 key 白名单：唯一的合法配置项来源，防止凭空创建任意 key
@@ -114,7 +129,6 @@ ALLOWED_CONFIG_KEYS = frozenset({
     FEATURE_FILE_KEY,               # 功能开关 - 文件管理
     FEATURE_ANNOUNCEMENT_KEY,       # 功能开关 - 系统公告
     FEATURE_PROMO_KEY,              # 功能开关 - 宣传物料
-    FEATURE_MFRP_KEY,               # 功能开关 - MFRP服务（采集包导入 / 外网同步）
 })
 
 # [新增 2026-09-10] 按 key 的长度上限（未列出者使用 MAX_CONFIG_VALUE_LEN）
@@ -190,16 +204,28 @@ def get_config_value(db: Session, key: str, default: str = "") -> str:
     return config.config_value if config and config.config_value else default
 
 
+def is_feature_default_enabled(feature: str) -> bool:
+    """功能开关未配置时的默认状态。
+
+    [新增 2026-11-30] 未知功能保持「默认启用」，避免新增功能因漏登记默认值
+    而被意外关闭；已知功能一律以 FEATURE_DEFAULT_ENABLED 为准。
+    """
+    return FEATURE_DEFAULT_ENABLED.get(feature, True)
+
+
 def get_feature_flags(db: Session) -> dict:
-    """[新增 2026-09-14] 读取全部功能开关（未配置时默认启用）。
+    """[新增 2026-09-14] 读取全部功能开关（未配置时按 FEATURE_DEFAULT_ENABLED 兜底）。
+
+    [调整 2026-11-30] 默认值不再统一为「启用」：标识平面与标识设置 / 协作需求 /
+    文件管理 / 系统公告 / 宣传物料 默认关闭，站内信 / 制度牌默认开启。
 
     供「功能开关」设置页、公开特性接口与接口层 require_feature_enabled 依赖共用，
     保证三处判定口径完全一致。
 
-    返回：{"messages": bool, "signage": bool}
+    返回：{"messages": bool, "signage": bool, ...}
     """
     return {
-        name: get_config_value(db, key, "1") == "1"
+        name: get_config_value(db, key, "1" if is_feature_default_enabled(name) else "0") == "1"
         for name, key in FEATURE_CONFIG_KEYS.items()
     }
 
@@ -245,16 +271,18 @@ def init_default_configs(db: Session):
         {"key": DEFAULT_PASSWORD_TEMPLATE_KEY, "value": DEFAULT_PASSWORD_TEMPLATE_FALLBACK,
          "description": "新建账号默认口令模板（支持 {工号} 占位符）"},
         {"key": REGISTRATION_ENABLED_KEY, "value": "0", "description": "登录页注册开关（1 开 / 0 关）"},
-        # [新增 2026-09-14] 功能开关：默认全部启用，保证升级后各单位行为不倒退
-        {"key": FEATURE_MESSAGES_KEY, "value": "1",
-         "description": "功能开关 - 站内信（1 开 / 0 关）"},
-        {"key": FEATURE_SIGNAGE_KEY, "value": "1",
-         "description": "功能开关 - 标识平面与标识设置（1 开 / 0 关）"},
-        {"key": FEATURE_REGULATION_KEY, "value": "1",
-         "description": "功能开关 - 制度牌（1 开 / 0 关）"},
-        # [新增 2026-11-02] MFRP服务：采集包导入 + 外网同步总开关
-        {"key": FEATURE_MFRP_KEY, "value": "1",
-         "description": "功能开关 - MFRP服务（1 开 / 0 关）"},
+        # [调整 2026-11-30] 功能开关：默认值改为按功能区分——
+        # 标识平面与标识设置 / 协作需求 / 文件管理 / 系统公告 / 宣传物料
+        # 默认关闭，站内信 / 制度牌默认开启。同时补齐 tasks / file / announcement /
+        # promo 四个历史上缺失的种子行，保证首次变更时审计与配置页能取到中文 description。
+        *[
+            {
+                "key": FEATURE_CONFIG_KEYS[name],
+                "value": "1" if is_feature_default_enabled(name) else "0",
+                "description": f"功能开关 - {FEATURE_LABELS[name]}（1 开 / 0 关）",
+            }
+            for name in FEATURE_CONFIG_KEYS
+        ],
     ]
     for item in defaults:
         existing = get_config(db, item["key"])
@@ -267,6 +295,22 @@ def init_default_configs(db: Session):
             )
             db.add(config)
     db.flush()
+
+    # [调整 2026-11-30] 存量库默认值对齐：早期版本把功能开关种子值写成 "1"，
+    # 这些行由系统初始化写入（updated_by="system"），并非人工配置。
+    # 新默认值生效后，仅把「仍由系统持有且值为 1」的默认关闭项改回 "0"；
+    # 管理员手工设置过的行（updated_by 为工号）一律保持原值，不覆盖现场配置。
+    switched_defaults = []
+    for name in FEATURE_DEFAULT_DISABLED:
+        cfg = get_config(db, FEATURE_CONFIG_KEYS[name])
+        if cfg is not None and cfg.updated_by == "system" and (cfg.config_value or "") == "1":
+            cfg.config_value = "0"
+            switched_defaults.append(FEATURE_LABELS[name])
+    if switched_defaults:
+        logger.info(
+            "功能开关默认值对齐：%s 由系统默认「开」调整为「关」（可在功能开关页重新开启）",
+            "、".join(switched_defaults),
+        )
 
     # [调整 2026-09-10] 清理历史遗留的默认公告：早期版本启动时会自动写入
     # 「每月末快照 / 次月10日前迁移至 HIS 系统」文案。该文案已按要求删除，

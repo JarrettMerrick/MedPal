@@ -5,8 +5,9 @@
  * 协作需求列表
  *
  * [新增 2026-09-30] 三种视图共用一份数据，差异只在默认筛选与列表内容：
- *   - 品牌部（拥有任一任务管理权限）：默认「全部」，看得到排期序号与全部任务；
- *   - 普通员工：接口层已限定为「与本人关联的任务」，页面不额外过滤；
+ *   - 品牌部（brand_staff）与超级管理员：可见全部任务与排期序号；
+ *   - 其他人（含采购、科室管理员）：接口层已限定为「与本人相关」，
+ *     即本人申请 / 本人负责 / 被列为关联人的任务，页面不额外过滤；
  *   - 金额相关列/字段按 task.view_amount 显隐（后端不返回时前端也无从展示）。
  */
 import React, { useCallback, useEffect, useState } from 'react';
@@ -19,8 +20,8 @@ import { BarChartOutlined, PlusOutlined, ReloadOutlined } from '@ant-design/icon
 import type { ColumnsType } from 'antd/es/table';
 import { useAuth } from '../../contexts/AuthContext';
 import {
-  PERM_TASK_CREATE, PERM_TASK_EDIT, TASK_MANAGER_PERMS,
-  hasAnyPermission, hasPermission,
+  PERM_TASK_CREATE, PERM_TASK_EDIT,
+  hasPermission, isTaskManager,
 } from '../../utils/permissions';
 import { getOwnerOptions, getTasks } from '../../api/tasks';
 import type { MemberOption } from '../../types/task';
@@ -77,7 +78,8 @@ const TaskList: React.FC = () => {
 
   const canCreate = hasPermission(user, PERM_TASK_CREATE);
   const canEdit = hasPermission(user, PERM_TASK_EDIT);
-  const isManager = hasAnyPermission(user, ...TASK_MANAGER_PERMS);
+  // [调整 2026-11-05] 仅品牌部员工与超级管理员可见「月度汇总」入口
+  const isManager = isTaskManager(user);
 
   const load = useCallback(async (nextPage = page, nextPageSize = pageSize) => {
     setLoading(true);
@@ -135,9 +137,7 @@ const TaskList: React.FC = () => {
     {
       title: '排期',
       dataIndex: 'seq',
-      // [调整 2026-10-20] 两行展示（第 N 位 + 排队号），「前方还有 X 个」收进 tooltip，
-      // 列宽由 170 收窄到 150，避免挤压其它列
-      width: 150,
+      width: 110,
       align: 'center',
       render: (seq: number | null, record) => {
         if (record.status === 'installed') return <Text type="secondary">已完成</Text>;
@@ -175,23 +175,21 @@ const TaskList: React.FC = () => {
       },
     },
     {
-      title: '需求编号 / 标题',
-      dataIndex: 'oa_no',
-      // [调整 2026-10-20] 240 → 230，为状态/时间列腾出空间
-      width: 230,
+      title: '需求标题/编号',
+      dataIndex: 'title',
+      width: 300,
       render: (_: string, record) => (
         <Flex vertical gap={2} style={{ minWidth: 0 }}>
-          <Text strong ellipsis={{ tooltip: record.oa_no }}>{record.oa_no}</Text>
-          {/* [新增 2026-10-05] 类型以小标签形式跟在标题前，不单独占一列（省宽度） */}
+          {/* [改造 2026-11-03] 标题在上加粗，编号在下减弱 */}
           <Flex gap={4} align="center" style={{ minWidth: 0 }}>
             <Tag color={taskTypeTag(record.task_type).color} style={{ marginInlineEnd: 0, flex: '0 0 auto' }}>
               {taskTypeTag(record.task_type).label}
             </Tag>
-            {/* [调整 2026-10-20] 申请人已单独成列，标题行不再重复展示 */}
-            <Text type="secondary" style={{ fontSize: 12 }} ellipsis={{ tooltip: record.title }}>
-              {record.title}
-            </Text>
+            <Text strong ellipsis={{ tooltip: record.title }}>{record.title}</Text>
           </Flex>
+          <Text type="secondary" style={{ fontSize: 12 }} ellipsis={{ tooltip: record.oa_no }}>
+            {record.oa_no}
+          </Text>
         </Flex>
       ),
     },
@@ -199,7 +197,7 @@ const TaskList: React.FC = () => {
       // [调整 2026-10-20] 合并「紧急度」列：状态 / 紧急度 / 逾期同格两行展示，省下一整列宽度
       title: '状态',
       dataIndex: 'status',
-      width: 140,
+      width: 100,
       render: (value: string, record) => {
         const meta = TASK_STATUS_MAP[value];
         return (
@@ -275,9 +273,6 @@ const TaskList: React.FC = () => {
     render: (_: unknown, record) => (
       <Space size={4}>
         <Button type="link" size="small" onClick={() => navigate(`/tasks/${record.id}`)}>查看</Button>
-        {canEdit && (
-          <Button type="link" size="small" onClick={() => navigate(`/tasks/edit/${record.id}`)}>编辑</Button>
-        )}
       </Space>
     ),
   });

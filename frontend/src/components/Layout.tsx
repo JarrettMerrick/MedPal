@@ -9,7 +9,7 @@
  * 2. 顶部标题栏（用户信息、通知、快捷操作）
  * 3. 内容区域 `<Outlet />` 渲染子路由页面
  * 4. 全局级模态框（修改密码、强制改密、问题反馈）
- * 5. 5 分钟无操作自动退出
+ * 5. 30 分钟无操作自动退出
  * 6. 通过 LayoutContext 向子组件暴露侧边栏折叠状态
  *
  * 改造说明（v1.1.0 UI 精致化，2026-08-07）：
@@ -92,8 +92,6 @@ import {
   ScheduleOutlined,
   // [新增 2026-10-16] 自动运维菜单图标
   ThunderboltOutlined,
-  // [新增 2026-11-02] MFRP服务菜单图标
-  CloudServerOutlined,
 } from '@ant-design/icons';
 import type { ItemType } from 'antd/es/menu/interface';
 import pkg from '../../package.json'; // [改进] 从 package.json 读取版本号，避免硬编码导致发版遗漏（路径需指向 frontend 根目录）
@@ -179,7 +177,7 @@ const navGroups: Array<{
   },
   {
     // [调整 2026-10-20] 「业务」分组收敛为查阅类与审核类入口：
-    // 人员介绍 / 科室介绍 / 制度查询 / 离职人员 / 信息审核；
+    // 人员介绍 / 科室介绍 / 上墙制度 / 离职人员 / 信息审核；
     // 协作需求、标识标牌、文件管理迁入新分组「品牌协作」。
     title: '业务',
     items: [
@@ -187,17 +185,19 @@ const navGroups: Array<{
       // 以查阅为主（编辑入口按权限显示），原名「管理」容易让人以为是纯后台维护页。
       { path: '/staff', label: '人员介绍', icon: <TeamOutlined /> },
       { path: '/departments', label: '科室介绍', icon: <BankOutlined /> },
-      { path: '/regulations', label: '制度查询', icon: <FileTextOutlined />, permission: PERM_REGULATION_VIEW, feature: 'regulation' },
+      { path: '/regulations', label: '上墙制度', icon: <FileTextOutlined />, permission: PERM_REGULATION_VIEW, feature: 'regulation' },
       // [调整 2026-09-11] 「员工休息区」更名为「离职人员」（语义更直白：离职档案 + 保留期管理）
       { path: '/staff-rest-area', label: '离职人员', icon: <UserDeleteOutlined />, permission: PERM_STAFF_VIEW_RESIGNED },
       // [调整 2026-09-11] 「信息审核」合并两个 Tab：账号注册审核（user.approve）+
       // 信息变更审核（staff.approve）；具备任一权限即可见（页内按权限只显示对应 Tab）
-      // [新增 2026-09-15] 挂待办角标：显示两项待审数量之和（有几条未审核就显示几个数字，红底白字）
+      // [新增 2026-09-15] 挂待办角标：显示各项待审数量之和（有几条未审核就显示几个数字，红底白字）
+      // [调整 2026-11-05] 新增「制度审核」Tab：制度来源人可能没有其它审核权限，
+      // 因此「能查看制度」的账号即可见该菜单（页内仍按权限/来源人身份过滤数据）
       {
         path: '/registration-review',
         label: '信息审核',
         icon: <AuditOutlined />,
-        permission: [PERM_USER_APPROVE, PERM_STAFF_APPROVE],
+        permission: [PERM_USER_APPROVE, PERM_STAFF_APPROVE, PERM_REGULATION_VIEW],
         badge: 'review',
       },
     ],
@@ -304,15 +304,6 @@ const navGroups: Array<{
         feature: 'signage' as FeatureKey,
       },
       { path: '/data', label: '数据管理', icon: <DatabaseOutlined />, permission: PERM_DATA_EXPORT },
-      // [新增 2026-11-02] MFRP服务：合并「采集包导入」「外网同步」，置于数据管理下方，
-      // 受「系统设置 → 功能开关 → MFRP服务」与数据导入/导出权限共同控制。
-      {
-        path: '/mfrp',
-        label: 'MFRP服务',
-        icon: <CloudServerOutlined />,
-        permission: [PERM_DATA_EXPORT, PERM_DATA_IMPORT],
-        feature: 'mfrp' as FeatureKey,
-      },
       { path: '/users', label: '用户管理', icon: <UserOutlined />, permission: PERM_USER_VIEW },
       // [调整 2026-09-10] 「系统设置」父级菜单：单位设置 / 账号设置 / 功能开关 / 通知设置 / 自动运维
       // [调整 2026-10-20] 角色管理已迁出为独立菜单项「角色权限配置」
@@ -349,8 +340,8 @@ const navGroups: Array<{
   },
 ];
 
-/** 5 分钟无操作自动退出 */
-const IDLE_TIMEOUT = 5 * 60 * 1000;
+/** [调整 2026-11-04] 无操作自动退出时长：5 分钟 → 30 分钟（现场反馈 5 分钟过于频繁） */
+const IDLE_TIMEOUT = 30 * 60 * 1000;
 
 // ==================== 组件 ====================
 
@@ -504,7 +495,7 @@ const AppLayout: React.FC<{ children: React.ReactNode }> = ({ children }) => {
     navigate('/login');
   }, [logout, navigate]);
 
-  // ---- 5 分钟无操作自动退出 ----
+  // ---- 30 分钟无操作自动退出 ----
   const idleTimerRef = useRef<ReturnType<typeof setTimeout>>();
 
   const resetIdleTimer = useCallback(() => {

@@ -221,6 +221,9 @@ def _serialize(db: Session, record: DesignFile, ref_counts: dict[int, int] | Non
         "remark": record.remark,
         "uploader_id": record.uploader_id,
         "uploader_name": record.uploader_name,
+        # [新增 2026-11-04] 来源协作需求（审核通过后入库的文件才有值）
+        "source_task_id": getattr(record, "source_task_id", None),
+        "source_attachment_id": getattr(record, "source_attachment_id", None),
         "created_at": record.created_at,
         "updated_at": record.updated_at,
         "current_version": (version_counts or {}).get(record.id, 1),
@@ -252,16 +255,113 @@ def get_file(db: Session, file_id: int) -> DesignFile | None:
     return db.query(DesignFile).filter(DesignFile.id == file_id).first()
 
 
+def can_view_all_files(user) -> bool:
+    """[新增 2026-11-04] 是否拥有「查看全部文件」权限。"""
+    from app.dependencies import PERM_FILE_VIEW_ALL, has_permission
+
+    return bool(user) and has_permission(user, PERM_FILE_VIEW_ALL)
+
+
+def _visible_signage_file_ids(db: Session, user):
+    """[新增 2026-11-04] 「当前用户能看到的标识」所关联的设计文件 ID 子查询。
+
+    判定与标识列表完全同口径（routers/signages.py）：
+      1) 必须具备 signage.view；
+      2) 科室数据范围非 all 时，仅限本科室（含未分配科室的标识，与列表兜底一致）。
+    这样"标识关联的文件只对能看到该标识的人可见"。
+    """
+    from sqlalchemy import or_
+
+    from app.dependencies import (
+        PERM_SIGNAGE_VIEW, _get_role_dept_scope, get_user_department_scope, has_permission,
+    )
+    from app.models.signage import Signage
+
+    if not user or not has_permission(user, PERM_SIGNAGE_VIEW):
+        return None
+    sub = db.query(Signage.design_file_id).filter(Signage.design_file_id.isnot(None))
+    if _get_role_dept_scope(user) != "all":
+        allowed = get_user_department_scope(user, db)
+        sub = sub.filter(
+            or_(Signage.department_id.in_(allowed), Signage.department_id.is_(None))
+        )
+    return sub
+
+
+def apply_visibility_filter(query, db: Session, user):
+    """[新增 2026-11-04] 按可见范围收窄文件库查询。
+
+    规则（现场确认）：
+      - 有 file.view_all → 不限制，可看全部；
+      - 无 file.view_all → 只能看
+          ① 本人上传的文件；
+          ② 被**标识**关联、且该标识对当前用户可见（signage.view + 科室数据范围）；
+          ③ 被**制度**引用的文件（制度本身对所有有「查看制度」权限的人可见）；
+          ④ 被**宣传物料**引用的文件（同上，按宣传物料的可见规则）。
+        也就是说：一旦文件被标识/制度/宣传物料引用，其可见性由引用方模块决定，
+        不再受文件库自身的归属限制。
+    """
+    from sqlalchemy import or_
+
+    from app.models.promo_material import PromoMaterial
+    from app.models.regulation import RegulationFile
+
+    if can_view_all_files(user):
+        return query
+    if not user:
+        # 理论上不会发生（路由已要求登录），兜底返回空集
+        return query.filter(DesignFile.id.is_(None))
+
+    branches = [DesignFile.uploader_id == user.employee_id]
+
+    signage_ids = _visible_signage_file_ids(db, user)
+    if signage_ids is not None:
+        branches.append(DesignFile.id.in_(signage_ids))
+
+    branches.append(DesignFile.id.in_(db.query(RegulationFile.file_id)))
+    branches.append(DesignFile.id.in_(
+        db.query(PromoMaterial.source_file_id).filter(PromoMaterial.source_file_id.isnot(None)),
+    ))
+    return query.filter(or_(*branches))
+
+
+def can_access_file(db: Session, user, record: DesignFile) -> bool:
+    """[新增 2026-11-04] 单个文件是否可见（详情 / 预览 / 下载 / 版本共用）。"""
+    from app.models.promo_material import PromoMaterial
+    from app.models.regulation import RegulationFile
+    from app.models.signage import Signage
+
+    if can_view_all_files(user):
+        return True
+    if not user or record is None:
+        return False
+    if (record.uploader_id or "") == user.employee_id:
+        return True
+    if db.query(RegulationFile.id).filter(RegulationFile.file_id == record.id).first():
+        return True
+    if db.query(PromoMaterial.id).filter(PromoMaterial.source_file_id == record.id).first():
+        return True
+    # [新增 2026-11-04] 标识关联：按标识自身的可见性判定（signage.view + 科室范围）
+    signage_ids = _visible_signage_file_ids(db, user)
+    if signage_ids is not None:
+        hit = db.query(signage_ids.filter(Signage.design_file_id == record.id).exists()).scalar()
+        if hit:
+            return True
+    return False
+
+
 def list_files(db: Session, page: int = 1, page_size: int = 20, keyword: str | None = None,
                category_id: int | None = None, include_subcategory: bool = True,
                tag_ids: list[int] | None = None, start_date: str | None = None,
                end_date: str | None = None, is_standard: bool | None = None,
-               only_deleted: bool = False, uncategorized: bool = False) -> tuple[list[dict], int]:
+               only_deleted: bool = False, uncategorized: bool = False,
+               user=None) -> tuple[list[dict], int]:
     """分页检索文件（关键词 / 分类 / 标签 / 上传时间 / 标准标记 / 回收站）。
 
     - keyword 同时匹配「显示名」与「引用该文件的标识编码/名称」，便于按标识反查设计文件；
     - tag_ids 为「同时包含全部标签」（AND），用于逐层收窄；
-    - category_id 默认含子分类（树形分类按节点筛选时符合直觉）。
+    - category_id 默认含子分类（树形分类按节点筛选时符合直觉）；
+    - [新增 2026-11-04] user：按 file.view_all 权限收窄可见范围（见 apply_visibility_filter）。
     """
     query = db.query(DesignFile).options(
         # 预加载分类与标签，避免列表逐行 N+1
@@ -269,6 +369,8 @@ def list_files(db: Session, page: int = 1, page_size: int = 20, keyword: str | N
         selectinload(DesignFile.tags).joinedload(DesignFileTag.tag),
     )
     query = query.filter(DesignFile.is_deleted == only_deleted)
+    # [新增 2026-11-04] 可见范围过滤（无 file.view_all 时仅本人上传 + 被制度/宣传物料引用的）
+    query = apply_visibility_filter(query, db, user)
 
     if keyword:
         keyword_like = f"%{keyword.strip()}%"
@@ -461,6 +563,41 @@ def register_uploaded_design_file(db: Session, stored_path: str, signage,
     db.add(DesignFileVersion(
         file_id=record.id, version=1, stored_path=stored_path, file_ext=ext, file_size=size,
         note="标识设计文件上传", uploaded_by=operator, uploaded_by_name=operator_name,
+    ))
+    return record
+
+
+def register_task_design_file(db: Session, stored_path: str, display_name: str,
+                              operator: str | None = None,
+                              operator_name: str | None = None,
+                              source_task_id: int | None = None,
+                              source_attachment_id: int | None = None) -> DesignFile:
+    """[新增 2026-11-04] 把协作需求上传的设计文件登记到文件库（路径已存在则复用）。
+
+    现场反馈：协作需求详情页上传的「设计文件」只挂在任务附件里，
+    文件管理页查不到，无法归类复用。此处与标识设计文件同口径登记，
+    并写入版本 1，保证文件库「版本历史」从首版即完整。
+    """
+    existing = db.query(DesignFile).filter(DesignFile.stored_path == stored_path).first()
+    if existing:
+        return existing
+    ext = os.path.splitext(stored_path)[1].lower() or None
+    try:
+        size = os.path.getsize(_absolute_path(stored_path))
+    except OSError:
+        size = None
+    record = DesignFile(
+        name=(display_name or os.path.basename(stored_path))[:200],
+        stored_path=stored_path, file_ext=ext, file_size=size,
+        is_standard=False, category_id=None, remark="协作需求设计文件（审核通过后入库）",
+        uploader_id=operator, uploader_name=operator_name, updated_by=operator,
+        source_task_id=source_task_id, source_attachment_id=source_attachment_id,
+    )
+    db.add(record)
+    db.flush()
+    db.add(DesignFileVersion(
+        file_id=record.id, version=1, stored_path=stored_path, file_ext=ext, file_size=size,
+        note="协作需求设计文件上传", uploaded_by=operator, uploaded_by_name=operator_name,
     ))
     return record
 
@@ -781,18 +918,20 @@ def batch_set_standard(db: Session, file_ids: list[int], is_standard: bool,
     return int(count)
 
 
-def count_summary(db: Session) -> dict:
-    """文件库概览：文件数 / 标准文件数 / 回收站数 / 占用空间（供页面顶部统计）"""
-    base = db.query(DesignFile)
-    total = base.filter(DesignFile.is_deleted == False).count()  # noqa: E712
-    standard = base.filter(DesignFile.is_deleted == False, DesignFile.is_standard == True).count()  # noqa: E712
+def count_summary(db: Session, user=None) -> dict:
+    """文件库概览：文件数 / 标准文件数 / 回收站数 / 占用空间（供页面顶部统计）
+
+    [调整 2026-11-04] 传入 user 时按可见范围统计，避免"顶部显示 21 个、列表只有 7 个"
+    的口径不一致（无 file.view_all 时只统计本人上传 + 被制度/宣传物料引用的）。
+    """
+    base = apply_visibility_filter(db.query(DesignFile), db, user)
+    active = base.filter(DesignFile.is_deleted == False)  # noqa: E712
+    total = active.count()
+    standard = active.filter(DesignFile.is_standard == True).count()  # noqa: E712
     trashed = base.filter(DesignFile.is_deleted == True).count()  # noqa: E712
-    size = db.query(func.coalesce(func.sum(DesignFile.file_size), 0)).filter(
-        DesignFile.is_deleted == False,  # noqa: E712
-    ).scalar() or 0
-    uncategorized = base.filter(
-        DesignFile.is_deleted == False, DesignFile.category_id.is_(None),  # noqa: E712
-    ).count()
+    uncategorized = active.filter(DesignFile.category_id.is_(None)).count()
+    # 复用同一过滤链，只替换 SELECT 列求总和，避免两套条件漂移
+    size = active.with_entities(func.coalesce(func.sum(DesignFile.file_size), 0)).scalar() or 0
     return {
         "total": int(total), "standard": int(standard), "trashed": int(trashed),
         "uncategorized": int(uncategorized), "total_size": int(size),

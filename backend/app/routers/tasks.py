@@ -21,6 +21,9 @@
 """
 
 import logging
+import os
+import shutil
+import uuid
 from urllib.parse import quote
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, Request, UploadFile
@@ -31,8 +34,8 @@ from app.database import get_db
 from app.dependencies import (
     PERM_FILE_VIEW, PERM_TASK_CREATE, PERM_TASK_DELETE, PERM_TASK_EDIT, PERM_TASK_INSTALL,
     PERM_TASK_PURCHASE, PERM_TASK_STATUS, PERM_TASK_VIEW, PERM_TASK_VIEW_AMOUNT,
-    TASK_MANAGER_PERMS, get_current_user, has_permission, is_task_manager,
-    require_any_permission, require_feature_enabled, require_permission,
+    get_current_user, has_permission, is_task_manager,
+    require_any_permission, require_permission,
 )
 from app.models.task import (
     ACTIVE_STATUSES, STATUS_CANCELLED, STATUS_INSTALLED, STATUS_LABELS, STATUS_QUEUED,
@@ -106,7 +109,8 @@ def list_tasks(
     applicant: str | None = Query(None, description="申请人账号"),
     owner: str | None = Query(None, description="项目负责人账号（品牌部员工）"),
     task_type: str | None = Query(
-        None, description="任务类型：signage 标识 / floorplan 平面 / photo 拍摄 / promotion 宣传",
+        None,
+        description="需求类型：signage 标识标牌 / floorplan 平面设计 / photo 视频拍摄 / promotion 文案发表",
     ),
     keyword: str | None = Query(None, description="需求编号 / 标题关键字"),
     demand_from: str | None = Query(None, description="需求时间起（含）"),
@@ -308,10 +312,12 @@ def purchaser_options(
 @router.get("/report/monthly")
 def monthly_report(
     year: int = Query(..., ge=2000, le=2100),
-    current_user: User = Depends(require_any_permission(*TASK_MANAGER_PERMS)),
+    current_user: User = Depends(require_permission(PERM_TASK_VIEW)),
     db: Session = Depends(get_db),
 ):
-    """月度成本汇总（金额列按 task.view_amount 权限决定是否返回）"""
+    """月度成本汇总（仅品牌部员工与超级管理员；金额列按 task.view_amount 决定是否返回）"""
+    if not is_task_manager(current_user):
+        raise HTTPException(status_code=403, detail="仅品牌部员工与超级管理员可查看月度汇总")
     include_amount = has_permission(current_user, PERM_TASK_VIEW_AMOUNT)
     return task_export_service.monthly_report(db, year, include_amount=include_amount)
 
@@ -319,10 +325,12 @@ def monthly_report(
 @router.get("/report/monthly/export")
 def export_monthly_report(
     year: int = Query(..., ge=2000, le=2100),
-    current_user: User = Depends(require_any_permission(*TASK_MANAGER_PERMS)),
+    current_user: User = Depends(require_permission(PERM_TASK_VIEW)),
     db: Session = Depends(get_db),
 ):
-    """导出月度成本汇总表（Excel）"""
+    """导出月度成本汇总表（仅品牌部员工与超级管理员）"""
+    if not is_task_manager(current_user):
+        raise HTTPException(status_code=403, detail="仅品牌部员工与超级管理员可导出月度汇总")
     include_amount = has_permission(current_user, PERM_TASK_VIEW_AMOUNT)
     stream = task_export_service.build_monthly_workbook(db, year, include_amount=include_amount)
     filename = f"协作需求月度汇总_{year}.xlsx"
@@ -340,7 +348,7 @@ def export_tasks(
     urgency: str | None = Query(None),
     overdue: bool | None = Query(None),
     keyword: str | None = Query(None),
-    task_type: str | None = Query(None, description="任务类型：signage / floorplan / photo / promotion"),
+    task_type: str | None = Query(None, description="需求类型：signage / floorplan / photo / promotion"),
     applicant: str | None = Query(None, description="申请人账号"),
     owner: str | None = Query(None, description="项目负责人账号"),
     demand_from: str | None = Query(None, description="需求时间起（含当天）"),
@@ -452,13 +460,21 @@ def save_purchase(
     current_user: User = Depends(require_permission(PERM_TASK_PURCHASE)),
     db: Session = Depends(get_db),
 ):
-    """单独保存采购信息（不改变状态）"""
-    task = task_service.require_task_access(
+    """[调整 2026-11-04] 采购信息禁止单独保存。
+
+    现场规则：采购信息只允许在两个流转动作中填写——
+      「提交采购单」（待下采购订单 → 采购处理中）
+      「采购完成」（采购处理中 → 待验收）
+    详情页不再提供编辑入口，这里同步拒绝，避免绕过流程改单价/明细/供应商。
+    保留路由（而非直接删除）是为了让旧前端 / 调用方得到明确提示，而不是 404。
+    """
+    task_service.require_task_access(
         db, current_user, db.query(DesignTask).filter(DesignTask.id == task_id).first(),
     )
-    task_service.save_purchase(db, task, payload, current_user, get_client_ip(request))
-    db.commit()
-    return {"message": "采购信息已保存"}
+    raise HTTPException(
+        status_code=400,
+        detail="采购信息只能在「提交采购单」或「采购完成」时填写，不支持单独修改",
+    )
 
 
 @router.put("/{task_id}/install")
@@ -554,76 +570,251 @@ def upload_attachment(
     )
     record = task_service.save_attachment(db, task, file, current_user, purpose=purpose)
     db.commit()
+    purpose_msg = {
+        "review_shot": "审核截图已上传",
+        "design_file": "设计文件已上传",
+        "acceptance_image": "验收图片已上传",
+    }.get(record.purpose, "附件已上传")
     return {
         "id": record.id, "file_name": record.file_name, "file_path": record.file_path,
         "purpose": record.purpose,
-        "message": "审核截图已上传" if record.purpose == "review_shot" else "附件已上传",
+        "message": purpose_msg,
     }
 
 
-# [调整 2026-11-03] 挂 MFRP 功能开关：开关关闭时该接口与「外网同步」入口一起失效（403）
-@router.patch("/{task_id}/external-visible", dependencies=[Depends(require_feature_enabled("mfrp"))])
-def set_task_external_visible(
+# ── [新增 2026-11-04] 任务附件分片上传（断点续传 + 进度） ─────────────────
+# 现场问题：大附件（设计源文件 / 视频）走一次性直传，网络抖动即整包重传。
+# 方案：复用 UploadSession 表存会话，分片落 _chunks/{upload_id}/，complete 时按序合并。
+TASK_ATTACHMENT_CHUNK_SIZE = 2 * 1024 * 1024  # 2MB / 片
+
+
+def _task_attachment_chunks_dir(upload_id: str) -> str:
+    from app.services.upload_service import UPLOAD_ROOT
+    return os.path.join(UPLOAD_ROOT, "_chunks", upload_id)
+
+
+def _get_task_upload_session(db: Session, task_id: int, upload_id: str):
+    """取本任务的活跃上传会话（会话与任务绑定，防止跨任务续传）。"""
+    from app.models.upload_session import UploadSession
+    return (
+        db.query(UploadSession)
+        .filter(
+            UploadSession.upload_id == upload_id,
+            UploadSession.entity_type == "task",
+            UploadSession.entity_id == str(task_id),
+        )
+        .first()
+    )
+
+
+@router.post("/{task_id}/attachments/init")
+def init_attachment_chunked(
     task_id: int,
-    payload: dict,
-    request: Request,
-    current_user: User = Depends(require_permission(PERM_TASK_EDIT)),
+    file_name: str = Form(...),
+    file_size: int = Form(...),
+    purpose: str = Form("attachment"),
+    current_user: User = Depends(require_permission(PERM_TASK_VIEW)),
     db: Session = Depends(get_db),
 ):
-    """[新增 2026-10-30] 设置需求是否随 baseline 共享到外网。"""
+    """初始化分片上传会话（返回 upload_id / chunk_size / 已收分片）。"""
+    from app.config import settings
+    from app.models.upload_session import UploadSession
+    from app.services.task_service import (
+        ATTACHMENT_PURPOSES, ATTACHMENT_PURPOSE_REVIEW_SHOT,
+        ACCEPTANCE_IMAGE_EXTENSIONS, REVIEW_SHOT_EXTENSIONS, TASK_ATTACHMENT_EXTENSIONS,
+    )
+
     task = task_service.require_task_access(
         db, current_user, db.query(DesignTask).filter(DesignTask.id == task_id).first(),
     )
-    task.external_visible = bool(payload.get("visible"))
-    db.commit()
-    try:
-        from app.services.audit_service import record_audit
-        record_audit(
-            db, "task_external_visible", current_user.employee_id,
-            detail=f"task={task.oa_no}, visible={task.external_visible}",
-            target=str(task.id), ip_address=get_client_ip(request),
+    if purpose not in ATTACHMENT_PURPOSES:
+        raise HTTPException(status_code=400, detail=f"未知的附件用途: {purpose}")
+    # [新增 2026-11-04] 初始化即校验阶段与角色，避免传完才被拒（口径与 save_attachment_bytes 一致）
+    task_service.assert_attachment_allowed(task, current_user, purpose)
+    if file_size <= 0:
+        raise HTTPException(status_code=400, detail="文件大小必须大于 0")
+    # [调整 2026-11-04] 设计文件单独放宽到 300MB；其余附件沿用全局 20MB
+    limit_mb = (
+        settings.task_design_file_max_size_mb
+        if purpose == "design_file"
+        else settings.upload_max_size_mb
+    )
+    max_bytes = limit_mb * 1024 * 1024
+    if file_size > max_bytes:
+        raise HTTPException(
+            status_code=400,
+            detail=f"文件超过大小上限（{limit_mb}MB）",
         )
-        db.commit()
-    except Exception:
-        logger.warning("旁路操作失败（已忽略）", exc_info=True)
-    return {"id": task.id, "external_visible": bool(task.external_visible)}
+    ext = os.path.splitext(file_name)[1].lower()
+    if ext not in TASK_ATTACHMENT_EXTENSIONS:
+        allowed = "、".join(sorted(e.lstrip(".") for e in TASK_ATTACHMENT_EXTENSIONS))
+        raise HTTPException(status_code=400, detail=f"不支持的文件类型，仅允许：{allowed}")
+    if purpose == ATTACHMENT_PURPOSE_REVIEW_SHOT and ext not in REVIEW_SHOT_EXTENSIONS:
+        raise HTTPException(status_code=400, detail="审核聊天截图仅支持 JPG / PNG / WebP 图片")
+    if purpose == "acceptance_image" and ext not in ACCEPTANCE_IMAGE_EXTENSIONS:
+        raise HTTPException(status_code=400, detail="验收图片仅支持 JPG / PNG / WebP 图片")
+
+    upload_id = str(uuid.uuid4())
+    total_chunks = (file_size + TASK_ATTACHMENT_CHUNK_SIZE - 1) // TASK_ATTACHMENT_CHUNK_SIZE
+    session = UploadSession(
+        upload_id=upload_id,
+        entity_type="task",
+        entity_id=str(task_id),
+        photo_type=purpose,
+        original_filename=file_name[:255],
+        file_size=file_size,
+        chunk_size=TASK_ATTACHMENT_CHUNK_SIZE,
+        total_chunks=total_chunks,
+        received_chunks="[]",
+        status="active",
+    )
+    db.add(session)
+    db.commit()
+    os.makedirs(_task_attachment_chunks_dir(upload_id), exist_ok=True)
+    logger.info(
+        "[task-attachment] init task=%s upload=%s size=%s chunks=%s purpose=%s",
+        task.id, upload_id, file_size, total_chunks, purpose,
+    )
+    return {
+        "upload_id": upload_id,
+        "chunk_size": TASK_ATTACHMENT_CHUNK_SIZE,
+        "total_chunks": total_chunks,
+        "received_chunks": [],
+    }
 
 
-# [调整 2026-11-03] 同上：附件级共享标记同样归 MFRP 开关管
-@router.patch("/{task_id}/attachments/{attachment_id}/external-visible", dependencies=[Depends(require_feature_enabled("mfrp"))])
-def set_attachment_external_visible(
+@router.get("/{task_id}/attachments/upload/{upload_id}")
+def attachment_chunked_status(
     task_id: int,
-    attachment_id: int,
-    payload: dict,
-    request: Request,
-    current_user: User = Depends(require_permission(PERM_TASK_EDIT)),
+    upload_id: str,
+    current_user: User = Depends(require_permission(PERM_TASK_VIEW)),
     db: Session = Depends(get_db),
 ):
-    """[新增 2026-10-30] 设置附件是否允许随 baseline 下发到外网。
-
-    只有普通附件（purpose=attachment）可外发；审核聊天截图永不下发。
-    """
+    """查询上传进度（断点续传用：返回已收分片索引）。"""
     task = task_service.require_task_access(
         db, current_user, db.query(DesignTask).filter(DesignTask.id == task_id).first(),
     )
-    item = next((row for row in task.attachments if row.id == attachment_id), None)
-    if not item:
-        raise HTTPException(status_code=404, detail="附件不存在")
-    if (item.purpose or "attachment") != "attachment":
-        raise HTTPException(status_code=400, detail="审核截图不允许外发")
-    item.external_visible = bool(payload.get("visible"))
-    db.commit()
-    try:
-        from app.services.audit_service import record_audit
-        record_audit(
-            db, "task_attachment_external_visible", current_user.employee_id,
-            detail=f"task={task.oa_no}, attachment={item.file_name}, visible={item.external_visible}",
-            target=str(task.id), ip_address=get_client_ip(request),
+    session = _get_task_upload_session(db, task.id, upload_id)
+    if session is None:
+        raise HTTPException(status_code=404, detail="上传会话不存在或已过期")
+    received = session.get_received()
+    return {
+        "upload_id": session.upload_id,
+        "chunk_size": session.chunk_size,
+        "total_chunks": session.total_chunks,
+        "received_chunks": received,
+        "progress": int(len(received) / session.total_chunks * 100) if session.total_chunks else 0,
+        "status": session.status,
+    }
+
+
+@router.post("/{task_id}/attachments/upload/{upload_id}/chunk/{chunk_index}")
+async def upload_attachment_chunk(
+    task_id: int,
+    upload_id: str,
+    chunk_index: int,
+    file: UploadFile = File(...),
+    current_user: User = Depends(require_permission(PERM_TASK_VIEW)),
+    db: Session = Depends(get_db),
+):
+    """上传单个分片；已存在则跳过（幂等，支持断点续传）。"""
+    task = task_service.require_task_access(
+        db, current_user, db.query(DesignTask).filter(DesignTask.id == task_id).first(),
+    )
+    session = _get_task_upload_session(db, task.id, upload_id)
+    if session is None or session.status != "active":
+        raise HTTPException(status_code=404, detail="上传会话不存在或已结束")
+    if chunk_index < 0 or chunk_index >= session.total_chunks:
+        raise HTTPException(
+            status_code=400,
+            detail=f"分片索引 {chunk_index} 无效，范围 0-{session.total_chunks - 1}",
         )
-        db.commit()
-    except Exception:
-        logger.warning("旁路操作失败（已忽略）", exc_info=True)
-    return {"id": item.id, "external_visible": bool(item.external_visible)}
+    received = session.get_received()
+    if chunk_index in received:
+        return {
+            "chunk_index": chunk_index, "status": "skipped",
+            "received_chunks": received,
+            "progress": int(len(received) / session.total_chunks * 100),
+        }
+
+    content = await file.read()
+    directory = _task_attachment_chunks_dir(upload_id)
+    os.makedirs(directory, exist_ok=True)
+    with open(os.path.join(directory, f"{chunk_index:08d}.part"), "wb") as handle:
+        handle.write(content)
+
+    session.add_received(chunk_index)
+    db.commit()
+    received = session.get_received()
+    return {
+        "chunk_index": chunk_index, "status": "ok",
+        "received_chunks": received,
+        "progress": int(len(received) / session.total_chunks * 100),
+    }
+
+
+@router.post("/{task_id}/attachments/upload/{upload_id}/complete")
+def complete_attachment_chunked(
+    task_id: int,
+    upload_id: str,
+    current_user: User = Depends(require_permission(PERM_TASK_VIEW)),
+    db: Session = Depends(get_db),
+):
+    """合并分片并落库为任务附件（设计文件同时登记文件库）。"""
+    task = task_service.require_task_access(
+        db, current_user, db.query(DesignTask).filter(DesignTask.id == task_id).first(),
+    )
+    session = _get_task_upload_session(db, task.id, upload_id)
+    if session is None:
+        raise HTTPException(status_code=404, detail="上传会话不存在或已过期")
+    received = set(session.get_received())
+    missing = [i for i in range(session.total_chunks) if i not in received]
+    if missing:
+        raise HTTPException(
+            status_code=400,
+            detail=f"仍有 {len(missing)} 个分片未上传（首个缺失：{missing[0]}）",
+        )
+
+    directory = _task_attachment_chunks_dir(upload_id)
+    merged_path = os.path.join(directory, "__merged__.tmp")
+    try:
+        with open(merged_path, "wb") as target:
+            for index in range(session.total_chunks):
+                part = os.path.join(directory, f"{index:08d}.part")
+                if not os.path.isfile(part):
+                    raise HTTPException(status_code=400, detail=f"分片 {index} 缺失，请重新上传")
+                with open(part, "rb") as source:
+                    shutil.copyfileobj(source, target)
+        with open(merged_path, "rb") as handle:
+            content = handle.read()
+    finally:
+        shutil.rmtree(directory, ignore_errors=True)
+
+    record = task_service.save_attachment_bytes(
+        db, task, content, session.original_filename, None,
+        current_user, purpose=session.photo_type,
+    )
+    session.status = "completed"
+    db.commit()
+    purpose_msg = {
+        "review_shot": "审核截图已上传",
+        "design_file": "设计文件已上传",
+        "acceptance_image": "验收图片已上传",
+    }.get(record.purpose, "附件已上传")
+    logger.info(
+        "[task-attachment] complete task=%s upload=%s size=%s",
+        task.id, upload_id, len(content),
+    )
+    return {
+        "id": record.id, "file_name": record.file_name, "file_path": record.file_path,
+        "purpose": record.purpose, "message": purpose_msg,
+    }
+
+
+# [移除 2026-11-30] PATCH /{task_id}/external-visible 与
+# PATCH /{task_id}/attachments/{attachment_id}/external-visible：
+# 「MFRP 共享」标记随外网协作站下线一并移除。表字段 external_visible 保留（不删列），
+# 仅不再有写入入口。
 
 
 @router.delete("/{task_id}/attachments/{attachment_id}")

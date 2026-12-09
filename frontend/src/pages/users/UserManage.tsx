@@ -6,12 +6,12 @@
  * [改进] 手写 card/modal/input/select → Card/Modal/Input/Select/Button/Pagination
  */
 
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import { usePageParams } from '../../hooks/usePageParams';
 import { useCompositionInput } from '../../hooks/useCompositionInput';
-import { Card, Row, Col, Button, Input, Select, Modal, Form, Tag, Typography, Pagination, Spin, Space, App, Flex, theme, Checkbox, Tooltip, Switch } from 'antd';
-import { PlusOutlined, EditOutlined, ApartmentOutlined, KeyOutlined, StopOutlined, CheckCircleOutlined, DeleteOutlined, UsergroupAddOutlined, GlobalOutlined } from '@ant-design/icons';
-import { getUsers, createUser, updateUser, resetPassword, deleteUser, batchCreateFromStaff, updateUserPortalAccess } from '../../api/users';
+import { Card, Row, Col, Button, Input, Select, Modal, Form, Tag, Typography, Pagination, Spin, Space, App, Flex, theme, Checkbox, Tooltip } from 'antd';
+import { PlusOutlined, EditOutlined, ApartmentOutlined, KeyOutlined, StopOutlined, CheckCircleOutlined, DeleteOutlined, UsergroupAddOutlined } from '@ant-design/icons';
+import { getUsers, createUser, updateUser, resetPassword, deleteUser, batchCreateFromStaff } from '../../api/users';
 import { createStaff } from '../../api/staff';
 import { getAllDepartments } from '../../api/departments';
 import { getAllRoles } from '../../api/roles';
@@ -100,13 +100,14 @@ const UserManage: React.FC = () => {
   // [新增] 是否勾选"同步到人员管理"
   const [syncToStaff, setSyncToStaff] = useState(false);
 
-  const fetchUsers = async () => {
+  // [改进 2026-11-30] useCallback 包裹：供 useEffect 作为依赖，稳定引用避免每次渲染重复请求
+  const fetchUsers = useCallback(async () => {
     setLoading(true);
     try { const res = await getUsers({ page, page_size: pageSize, search: search || undefined, role: roleFilter || undefined, has_profile: hasProfileFilter || undefined }); setUsers(res.items); setTotal(res.total); }
     finally { setLoading(false); }
-  };
+  }, [page, pageSize, search, roleFilter, hasProfileFilter]);
 
-  useEffect(() => { fetchUsers(); getAllDepartments().then(setDepartments).catch(() => {}); getAllRoles().then(setRoles).catch(() => {}); }, [page, pageSize, roleFilter, search, hasProfileFilter]);
+  useEffect(() => { fetchUsers(); getAllDepartments().then(setDepartments).catch(() => {}); getAllRoles().then(setRoles).catch(() => {}); }, [fetchUsers]);
 
   const handleSearch = () => { setParam('page', '1'); };
 
@@ -212,16 +213,7 @@ const UserManage: React.FC = () => {
     catch (err: unknown) { message.error(getErrorMessage(err)); }
   };
 
-  // [新增 2026-11-02] 外网映射开关：仅登记，下次基线同步自动开通/停用外网账号
-  const handleTogglePortal = async (u: UserItem, enabled: boolean) => {
-    try {
-      const res = await updateUserPortalAccess(u.employee_id, enabled);
-      message.success(res.message);
-      fetchUsers();
-    } catch (err: unknown) {
-      message.error(getErrorMessage(err, '外网映射设置失败'));
-    }
-  };
+  // [移除 2026-11-30] handleTogglePortal：MFRP 外网协作站下线，外网账号映射功能已移除。
 
   const handleDeleteUser = (u: UserItem) => {
     modal.confirm({
@@ -321,30 +313,7 @@ const UserManage: React.FC = () => {
                     <Tag>{u.user_type === 'doctor' ? '医生' : u.user_type === 'nurse' ? '护士' : '管理员'}</Tag>
                     <Tag color={u.is_active ? 'green' : 'red'}>{u.is_active ? '启用' : '禁用'}</Tag>
                   </Space>
-                  {/* [新增 2026-11-02] 外网映射开关：开启后下次基线同步自动开通外网账号 */}
-                  <Tooltip
-                    title={
-                      !u.is_active
-                        ? '内网账号已禁用，外网账号会在下次同步时自动停用'
-                        : (u.portal_enabled
-                          ? '已映射到外网；下次同步自动开通/启用，初始口令取「账号设置 → 默认密码」'
-                          : '开启后下次同步自动创建外网账号，初始口令取「账号设置 → 默认密码」')
-                    }
-                  >
-                    <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6, marginTop: token.marginXS, fontSize: token.fontSizeSM }}>
-                      <GlobalOutlined />
-                      <span>外网账号</span>
-                      <Switch
-                        size="small"
-                        checked={!!u.portal_enabled}
-                        disabled={!u.is_active}
-                        onChange={(checked) => handleTogglePortal(u, checked)}
-                      />
-                      <Text type="secondary" style={{ fontSize: token.fontSizeSM }}>
-                        {u.portal_enabled ? '已映射' : '未映射'}
-                      </Text>
-                    </div>
-                  </Tooltip>
+                  {/* [移除 2026-11-30] 「外网账号」映射开关：MFRP 外网协作站已下线 */}
                   <div style={{ display: 'flex', gap: token.marginXS, marginTop: token.marginSM }}>
                     {/* [新增 2026-09-10] 系统须始终保留至少一个超级管理员：
                         最后一个超级管理员不允许被禁用（仍可保持启用）与删除。
