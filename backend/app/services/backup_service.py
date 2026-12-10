@@ -303,6 +303,9 @@ def _do_create_backup() -> dict:
 
         # [改进] 清理过期的预恢复备份，避免每次恢复累积完整副本
         _clean_prerestore_backups()
+        # [修复 2026-12-09] 同步清理过期的「上传备份恢复」副本（upload_*.db）：
+        # 原先这类副本既不进备份列表、也不参与任何保留策略，会无限累积占满磁盘。
+        _clean_upload_backups()
         # [新增 2026-10-16] 兜底清扫历史遗留 / 删除失败的孤儿 -shm/-wal 附属文件
         _clean_orphan_sidecars()
 
@@ -339,6 +342,29 @@ def _clean_prerestore_backups():
                 )
     except Exception as e:
         logger.warning(f"清理预恢复备份失败（非致命）: {e}", exc_info=True)
+
+
+def _clean_upload_backups():
+    """[修复 2026-12-09] 清理超过保留天数的「上传备份恢复」副本（upload_*.db）。
+
+    从本地上传备份恢复时会把上传的文件原样留在 backups/（前缀 upload_），
+    它不参与 backup_ 的按天去重，原先也没有任何清理入口 —— 每次恢复都留一份
+    完整数据库副本，管理员在界面上既看不到也删不掉。此处按与 prerestore 相同的
+    保留天数（PRERESTORE_RETENTION_DAYS）按 mtime 清理。"""
+    try:
+        cutoff = utc_now().timestamp() - PRERESTORE_RETENTION_DAYS * 86400
+        for f in BACKUP_DIR.glob("upload_*.db"):
+            try:
+                if f.stat().st_mtime < cutoff:
+                    _remove_db_file(f)
+                    logger.debug(f"已清理过期上传备份副本: {f.name}")
+            except OSError as rm_err:
+                logger.warning(
+                    "删除过期上传备份副本失败（已忽略，不影响主流程）: %s", f,
+                    exc_info=True,
+                )
+    except Exception as e:
+        logger.warning(f"清理上传备份副本失败（非致命）: {e}", exc_info=True)
 
 
 def _clean_orphan_sidecars():
@@ -465,14 +491,23 @@ def delete_backup(filename: str) -> dict:
 
 
 def get_backup_list() -> list[dict]:
-    """获取备份文件列表"""
+    """获取备份文件列表
+
+    [修复 2026-12-09] 除自动备份（backup_*.db）外，一并列出「上传备份恢复」留下的
+    upload_*.db 副本 —— 原先这类副本对管理员不可见，既无法确认存在也无法删除。
+    自动备份的排序与字段保持不变，upload_ 条目按文件名倒序追加在后面。
+    """
     _ensure_backup_dir()
     backups = []
-    for f in sorted(BACKUP_DIR.glob("backup_*.db"), reverse=True):
+    files = (
+        sorted(BACKUP_DIR.glob("backup_*.db"), reverse=True)
+        + sorted(BACKUP_DIR.glob("upload_*.db"), reverse=True)
+    )
+    for f in files:
         stat = f.stat()
         # 从文件名解析时间
         name = f.name
-        ts = name.replace("backup_", "").replace(".db", "")
+        ts = name.replace("backup_", "").replace("upload_", "").replace(".db", "")
         backups.append({
             "filename": name,
             "size": stat.st_size,
@@ -623,24 +658,11 @@ def _restore_backup_impl(filename: str, operator: str | None = None) -> dict:
         except Exception as dispose_err:
             logger.warning(f"恢复后释放数据库连接失败（非致命）: {dispose_err}", exc_info=True)
 
-        # 4. [修复/问题10a] 「恢复」审计留痕必须在恢复成功之后写入恢复后的新库。
-        #    原实现先 record_audit("restore") 再覆盖 medical.db，
-        #    该记录写在即将被覆盖的库里，恢复完成后即丢失，
-        #    与「数据库恢复必须留痕」的初衷自相矛盾。
-        try:
-            from app.services.audit_service import record_audit
-            sess = db_module.SessionLocal()
-            try:
-                record_audit(
-                    sess, "restore", operator or "system",
-                    detail=f"file={filename}, prerestore={pre_restore.name}",
-                    target=filename, ip_address=None,
-                )
-                sess.commit()
-            finally:
-                sess.close()
-        except Exception as audit_err:
-            logger.warning(f"恢复审计留痕失败（非致命）: {audit_err}", exc_info=True)
+        # 4. [修复/问题10a] 「恢复」审计留痕必须写在**恢复后的新库**上。
+        #    [安全 2026-12-09] 写入时机进一步后移：原位置在 sync_schema() 与
+        #    engine.dispose() 之前，恢复旧版本备份（缺 system_logs 等新表）时
+        #    必然失败（`no such table: system_logs` → PendingRollbackError），
+        #    审计链上缺「谁在何时恢复过数据」这一条。详见本函数末尾的写入点。
 
         # ── [新增 2026-09-22] 恢复后把库结构对齐到当前版本 ──
         #
@@ -673,10 +695,11 @@ def _restore_backup_impl(filename: str, operator: str | None = None) -> dict:
         # `no such table: system_logs`，进而导致事务回滚、连带抛出
         # PendingRollbackError。
         #
-        # 实测表现：恢复本身成功，但紧随其后的「恢复审计留痕」必然失败
-        # （日志中的 no such table: system_logs → PendingRollbackError 组合）。
-        # 虽然被 catch 成 WARNING 不影响恢复，但「数据库恢复」属于必须留痕的
-        # 关键操作 —— 审计链上缺这一条，事后追责时无法证明"谁在何时恢复过数据"。
+        # 历史实测表现（修复前）：恢复本身成功，但当时紧随其后的「恢复审计留痕」
+        # 必然失败（no such table: system_logs → PendingRollbackError 组合），
+        # 审计链上缺「谁在何时恢复过数据」这一条。
+        # [安全 2026-12-09] 现已把审计写入点移到本段 dispose 与基础数据回填之后，
+        # 上述失败不再发生；此处 dispose 仍是必需的（让连接池丢弃旧 schema 缓存）。
         #
         # dispose() 会关闭池内所有连接（含残留的旧 schema 连接），
         # 后续新建的连接自然带上最新 schema。
@@ -699,6 +722,29 @@ def _restore_backup_impl(filename: str, operator: str | None = None) -> dict:
         # 安全性：这些初始化函数都是**幂等**的（只补充缺失项，不删除、不覆盖已有配置），
         # 且每一步都有独立的 try 包裹（一个失败不影响其余），不会让一次成功的恢复回滚。
         _restore_baseline_data()
+
+        # ── [安全 2026-12-09] 「恢复」审计留痕的最终写入点 ──
+        #
+        # 必须放在 sync_schema() → engine.dispose() → _restore_baseline_data() 全部完成之后：
+        #   · sync_schema 建齐新表（含 system_logs），审计才有表可写；
+        #   · dispose 让连接池丢弃缓存了旧 schema 的连接，避免 PendingRollbackError；
+        #   · 基础数据回填完成后，审计条目与库状态一致（不会被后续初始化覆盖）。
+        # 失败仍按「非致命」处理：恢复本身已成功，不能因留痕失败而回滚数据，
+        # 但必须留下 WARNING 以便排查。
+        try:
+            from app.services.audit_service import record_audit
+            sess = db_module.SessionLocal()
+            try:
+                record_audit(
+                    sess, "restore", operator or "system",
+                    detail=f"file={filename}, prerestore={pre_restore.name}",
+                    target=filename, ip_address=None,
+                )
+                sess.commit()
+            finally:
+                sess.close()
+        except Exception as audit_err:
+            logger.warning(f"恢复审计留痕失败（非致命）: {audit_err}", exc_info=True)
 
         # 保留预恢复备份文件（prerestore_*.db），作为恢复失败/发现问题时的回滚点
         # [修正 2026-09-19] 原为连续两条「数据库恢复成功」（内容重叠且无信息增量），
@@ -1360,7 +1406,9 @@ def start_scheduler():
             continue
         try:
             kind, kwargs = ops_schedule_service.build_trigger_kwargs(schedule)
-            func = ops_registry.resolve_callable(job)
+            # [安全 2026-12-09] serial 作业的定时注册也要走串行锁（原先只有手动执行走），
+            # 否则定时备份 / VACUUM 会与手动执行、导出打包并发争抢 SQLite 写锁。
+            func = ops_registry.resolve_scheduled_callable(job)
             if job.get("run_at_startup"):
                 # 启动后立即先跑一次（如过期导出包清理，避免重启后白白积压一小时）。
                 # 用带时区的 now()：调度器是 +08:00，传 naive 时间会被按北京时区解释，

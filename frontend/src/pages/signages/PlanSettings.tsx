@@ -74,7 +74,7 @@ const PlanSettings: React.FC = () => {
 
   useEffect(() => {
     campusApi.getAllCampuses().then(setCampuses).catch(() => message.error('获取院区列表失败'));
-  }, []);
+  }, [message]);
 
   const openAdd = () => {
     setEditing(null);

@@ -147,6 +147,9 @@ const ChangePasswordModal: React.FC<Props> = ({ open, onClose, forceMode }) => {
           <Form.Item
             name="newPassword"
             label="新密码"
+            // [新增 2026-12-09] 校验器读取 oldPassword，必须声明依赖，
+            // 否则「先填新密码、后改原密码」时联动规则不会重新校验
+            dependencies={['oldPassword']}
             rules={[
               { required: true, message: '请输入新密码' },
               { min: 6, message: '新密码长度不能少于6位' },

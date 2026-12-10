@@ -61,7 +61,9 @@ const StaffChangeReview: React.FC<{ focusId?: number }> = ({ focusId }) => {
   const [total, setTotal] = useState(0);
   const [items, setItems] = useState<StaffChangeItem[]>([]);
   const [loading, setLoading] = useState(false);
-  const [acting, setActing] = useState(false);
+  // [调整 2026-12-09] 由单一布尔改为「正在操作的记录 ID」：
+  // 原先任一行提交时全表所有行的按钮同时 loading / disabled，看不出是哪一行在提交
+  const [actingId, setActingId] = useState<number | null>(null);
   const [rejecting, setRejecting] = useState<StaffChangeItem | null>(null);
   const [reason, setReason] = useState('');
 
@@ -107,7 +109,7 @@ const StaffChangeReview: React.FC<{ focusId?: number }> = ({ focusId }) => {
       ),
       okText: '通过',
       onOk: async () => {
-        setActing(true);
+        setActingId(record.id);
         try {
           const res = await approveStaffChange(record.id);
           if (res.conflict_fields?.length) {
@@ -120,7 +122,7 @@ const StaffChangeReview: React.FC<{ focusId?: number }> = ({ focusId }) => {
         } catch (err) {
           message.error(getErrorMessage(err, '操作失败'));
         } finally {
-          setActing(false);
+          setActingId(null);
         }
       },
     });
@@ -132,7 +134,7 @@ const StaffChangeReview: React.FC<{ focusId?: number }> = ({ focusId }) => {
       message.error('请填写驳回原因');
       return;
     }
-    setActing(true);
+    setActingId(rejecting.id);
     try {
       const res = await rejectStaffChange(rejecting.id, reason.trim());
       if (res.conflict_fields?.length) {
@@ -147,7 +149,7 @@ const StaffChangeReview: React.FC<{ focusId?: number }> = ({ focusId }) => {
     } catch (err) {
       message.error(getErrorMessage(err, '操作失败'));
     } finally {
-      setActing(false);
+      setActingId(null);
     }
   };
 
@@ -277,13 +279,13 @@ const StaffChangeReview: React.FC<{ focusId?: number }> = ({ focusId }) => {
         r.status === 'pending' && r.can_review ? (
           <Space>
             <Button
-              type="primary" size="small" icon={<CheckOutlined />} loading={acting}
+              type="primary" size="small" icon={<CheckOutlined />} loading={actingId === r.id}
               onClick={() => handleApprove(r)}
             >
               追认
             </Button>
             <Button
-              danger size="small" icon={<CloseOutlined />} disabled={acting}
+              danger size="small" icon={<CloseOutlined />} disabled={actingId === r.id}
               onClick={() => { setRejecting(r); setReason(''); }}
             >
               驳回
@@ -337,7 +339,7 @@ const StaffChangeReview: React.FC<{ focusId?: number }> = ({ focusId }) => {
         open={!!rejecting}
         title="驳回信息变更"
         okText="确认驳回"
-        okButtonProps={{ danger: true, loading: acting }}
+        okButtonProps={{ danger: true, loading: !!rejecting && actingId === rejecting.id }}
         cancelText="取消"
         onOk={handleReject}
         onCancel={() => { setRejecting(null); setReason(''); }}

@@ -1308,6 +1308,30 @@
 .neu-user-chip:hover {
   background-color: var(--accent-soft);
 }
+/* [新增 2026-12-09] 用户胶囊改为可聚焦触发器后补焦点环（仅键盘触发） */
+.neu-user-chip:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+/* ---------- 经典模式：键盘焦点可见反馈 ---------- */
+/**
+ * [新增 2026-12-09] antd 基础样式对按钮 / 菜单项 / 链接统一 `outline: none`，
+ * 焦点环只在 `[data-ui-style='neu']` 作用域内补回（见 neumorphism.css），
+ * 经典模式下键盘导航因此完全没有可见反馈。
+ * 这里按经典模式补齐；仅 `:focus-visible` 生效（键盘触发），鼠标点击观感不变。
+ */
+[data-ui-style='classic'] .ant-btn:focus-visible,
+[data-ui-style='classic'] .ant-menu-item:focus-visible,
+[data-ui-style='classic'] .ant-menu-submenu-title:focus-visible,
+[data-ui-style='classic'] .ant-dropdown-menu-item:focus-visible,
+[data-ui-style='classic'] .ant-tabs-tab-btn:focus-visible,
+[data-ui-style='classic'] a:focus-visible,
+[data-ui-style='classic'] button:focus-visible,
+[data-ui-style='classic'] [role='button']:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
 
 /* [2026-10-20] Message body entity links: dotted underline + accent color only, no layout impact */
 .rich-text-content a.msg-entity-link {

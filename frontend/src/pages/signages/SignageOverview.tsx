@@ -47,7 +47,7 @@ const SignageOverview: React.FC = () => {
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [message]);
 
   useEffect(() => { fetchOverview(); }, [fetchOverview]);
 

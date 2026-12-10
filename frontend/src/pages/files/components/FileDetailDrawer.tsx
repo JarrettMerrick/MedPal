@@ -88,7 +88,7 @@ const FileDetailDrawer: React.FC<FileDetailDrawerProps> = ({
     } finally {
       setLoading(false);
     }
-  }, [fileId]);
+  }, [fileId, message]);
 
   useEffect(() => {
     if (open && fileId) {

@@ -144,7 +144,8 @@ def get_feature_settings(
 
     flags = get_feature_flags(db)
     return {
-        # 角色级门禁：所有功能开关共用的同一个权限点（供设置页提示管理员前往「角色管理」授权）
+        # 功能开关相关授权项的标识（供设置页提示管理员前往「角色管理」查看）；
+        # 该权限点不参与各模块的接口与菜单门禁，模块访问由细粒度权限点决定。
         "permission": FEATURE_ACCESS_PERMISSION,
         "features": [
             # [调整 2026-11-30] 兜底取该功能的默认值，而不是一律视为启用

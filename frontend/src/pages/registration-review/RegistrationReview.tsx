@@ -70,7 +70,9 @@ const RegistrationTable: React.FC = () => {
   const [total, setTotal] = useState(0);
   const [items, setItems] = useState<RegistrationRequestItem[]>([]);
   const [loading, setLoading] = useState(false);
-  const [acting, setActing] = useState(false);
+  // [调整 2026-12-09] 由单一布尔改为「正在操作的记录 ID」：
+  // 原先任一行提交时全表所有行的按钮同时 loading / disabled，看不出是哪一行在提交
+  const [actingId, setActingId] = useState<number | null>(null);
   const [rejecting, setRejecting] = useState<RegistrationRequestItem | null>(null);
   const [reason, setReason] = useState('');
 
@@ -101,7 +103,7 @@ const RegistrationTable: React.FC = () => {
       content: '通过后将立即创建可登录账号，并同步建立人员档案。',
       okText: '通过',
       onOk: async () => {
-        setActing(true);
+        setActingId(record.id);
         try {
           await approveRegistration(record.id);
           message.success('已通过，账号已启用');
@@ -110,7 +112,7 @@ const RegistrationTable: React.FC = () => {
         } catch (err) {
           message.error(getErrorMessage(err, '操作失败'));
         } finally {
-          setActing(false);
+          setActingId(null);
         }
       },
     });
@@ -122,7 +124,7 @@ const RegistrationTable: React.FC = () => {
       message.error('请填写驳回原因');
       return;
     }
-    setActing(true);
+    setActingId(rejecting.id);
     try {
       await rejectRegistration(rejecting.id, reason.trim());
       message.success('已驳回');
@@ -133,7 +135,7 @@ const RegistrationTable: React.FC = () => {
     } catch (err) {
       message.error(getErrorMessage(err, '操作失败'));
     } finally {
-      setActing(false);
+      setActingId(null);
     }
   };
 
@@ -205,7 +207,7 @@ const RegistrationTable: React.FC = () => {
               type="primary"
               size="small"
               icon={<CheckOutlined />}
-              loading={acting}
+              loading={actingId === record.id}
               onClick={() => handleApprove(record)}
             >
               通过
@@ -214,7 +216,7 @@ const RegistrationTable: React.FC = () => {
               danger
               size="small"
               icon={<CloseOutlined />}
-              disabled={acting}
+              disabled={actingId === record.id}
               onClick={() => { setRejecting(record); setReason(''); }}
             >
               驳回
@@ -265,7 +267,7 @@ const RegistrationTable: React.FC = () => {
         open={!!rejecting}
         title="驳回注册申请"
         okText="确认驳回"
-        okButtonProps={{ danger: true, loading: acting }}
+        okButtonProps={{ danger: true, loading: !!rejecting && actingId === rejecting.id }}
         cancelText="取消"
         onOk={handleReject}
         onCancel={() => { setRejecting(null); setReason(''); }}

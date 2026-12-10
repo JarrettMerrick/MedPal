@@ -1,6 +1,6 @@
 import React, { useRef, useState, useMemo, useEffect, useCallback } from 'react';
 import { downloadBlob } from '../utils/fileUtils';
-import { Modal, Button, Progress, Alert, Typography, Image, Space, Tag, theme } from 'antd';
+import { Modal, Button, Progress, Alert, Typography, Image, Space, Tag, Popconfirm, theme } from 'antd';
 import { InboxOutlined, DownloadOutlined, EyeOutlined, SwapOutlined, DeleteOutlined } from '@ant-design/icons';
 import { uploadApi } from '../api/client';
 import { getThumbnailUrl, getOriginalUrl, getOriginalPreferredCandidates } from '../utils/imageUtils';
@@ -394,7 +394,14 @@ const UploadProgressModal: React.FC<UploadProgressModalProps> = ({
       </div>
 
       {errorMsg && (
-        <Alert message={errorMsg} type="error" showIcon style={{ marginBottom: 12, fontSize: 12 }} />
+        // [调整 2026-12-09] 补充标题：同页可能并存多个上传弹窗，仅给错误正文无法判断是哪个文件
+        <Alert
+          message="上传失败"
+          description={errorMsg}
+          type="error"
+          showIcon
+          style={{ marginBottom: 12, fontSize: 12 }}
+        />
       )}
 
       {useChunked && status === 'uploading' && (
@@ -630,9 +637,19 @@ const PhotoUpload: React.FC<PhotoUploadProps> = ({
           {/* [调整 2026-09-15] 删除按钮改由 canDeletePhoto 控制：人员照片删除属「修改人员信息」权限，
               与「照片上传」权限分开，可单独授予/回收（与后端 delete_photo 校验保持一致） */}
           {thumbUrl && onDeleteSuccess && canDeletePhoto && (
-            <Button type="link" danger size="small" icon={<DeleteOutlined />} onClick={handleDelete}>
-              删除
-            </Button>
+            // [新增 2026-12-09] 删除不可恢复，增加二次确认（原实现点击即直接调用删除接口）
+            <Popconfirm
+              title={`确认删除${getLabel()}？`}
+              description="删除后无法恢复，需要重新上传。"
+              okText="删除"
+              okButtonProps={{ danger: true }}
+              cancelText="取消"
+              onConfirm={handleDelete}
+            >
+              <Button type="link" danger size="small" icon={<DeleteOutlined />}>
+                删除
+              </Button>
+            </Popconfirm>
           )}
         </div>
 
@@ -751,7 +768,17 @@ const PhotoUpload: React.FC<PhotoUploadProps> = ({
 
         {/* 错误提示 */}
         {error && (
-          <Alert message={error} type="error" showIcon closable onClose={() => setError(null)} style={{ marginTop: 12 }} />
+          // [调整 2026-12-09] 标题带上照片类型：同一表单内正面/侧面/工卡三个上传组件并存，
+          // 只给错误正文时用户无法判断是哪一张照片失败
+          <Alert
+            message={`${getLabel()}操作失败`}
+            description={error}
+            type="error"
+            showIcon
+            closable
+            onClose={() => setError(null)}
+            style={{ marginTop: 12 }}
+          />
         )}
 
         {/* 隐藏的文件输入 */}

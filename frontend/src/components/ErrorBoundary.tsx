@@ -42,7 +42,6 @@ class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundaryState> {
   componentDidCatch(error: Error, info: ErrorInfo): void {
     // 崩溃边界是全站唯一保留 console 的位置：此处尚无日志封装可用，
     // 而组件栈是线上白屏唯一的定位线索（`OBS-07` 要求异常日志带上下文）。
-    // eslint-disable-next-line no-console
     console.error('[ErrorBoundary] 页面渲染异常', error, info.componentStack);
   }
 

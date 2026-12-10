@@ -121,7 +121,6 @@ const Dashboard: React.FC = () => {
       clearInterval(noticeInterval);
       document.removeEventListener('visibilitychange', handleVisibility);
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [announcementEnabled]);
 
   const loadLatestAnnouncement = async () => {

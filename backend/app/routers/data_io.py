@@ -745,12 +745,12 @@ def download_package(
     if not current_user:
         # 短期文件访问令牌（仅用于无法带 Header 的场景，如 <img>/新窗口直接打开）
         if ftoken:
-            from app.utils import decode_file_access_token
-            emp_id = decode_file_access_token(ftoken)
-            if emp_id:
-                candidate = db.query(User).filter(User.employee_id == emp_id).first()
-                if candidate and candidate.is_active:
-                    current_user = candidate
+            # [安全 2026-12-09] 统一走 resolve_user_from_file_token：除 is_active 外
+            # 还校验 must_change_password 与「改密前签发的令牌立即失效」
+            from app.services.auth_service import resolve_user_from_file_token
+            candidate, _deny_reason = resolve_user_from_file_token(db, ftoken)
+            if candidate is not None:
+                current_user = candidate
         if not current_user:
             raise HTTPException(401, "未登录")
     
@@ -934,6 +934,7 @@ async def import_departments(
         raise HTTPException(status_code=400, detail='缺少"科室名称"列')
 
     added = 0
+    updated = 0
     skipped_dept = 0
 
     # 读取科室（含分类）
@@ -949,7 +950,7 @@ async def import_departments(
         # [改进] 读取分类列，无效值降级为默认值"临床专科"
         raw_cat = str(row_list[category_idx]).strip() if category_idx >= 0 and category_idx < len(row_list) and row_list[category_idx] else ""
         category = raw_cat if raw_cat in VALID_CATEGORIES else "临床专科"
-        dept_rows.append((name, desc, category))
+        dept_rows.append((name, desc, category, bool(raw_cat and raw_cat in VALID_CATEGORIES)))
 
     # 读取特色技术（如果有）
     specialties_map = {}
@@ -1023,10 +1024,53 @@ async def import_departments(
                 })
 
     # 导入科室
-    for name, desc, category in dept_rows:
+    for name, desc, category, has_category in dept_rows:
         existing = db.query(Department).filter(Department.name == name).first()
         if existing:
-            skipped_dept += 1
+            # [修复 2026-12-09] 已存在科室不再整条跳过。
+            # 原实现 continue 掉整条记录，Excel 里修改的科室介绍 / 分类 / 特色技术 /
+            # 特色设备全部不生效，但返回「跳过 N 条」容易被理解成"已同步"。
+            # 现按「Excel 为准」更新：
+            #   · 基础信息：仅在 Excel 提供了非空值时覆盖（分类还要求取值合法）；
+            #   · 附属数据：仅当对应工作表里**有该科室的行**时才整体替换，
+            #     避免某个 Sheet 没填时把库里已有数据清空。
+            if desc:
+                existing.description = desc
+            if has_category:
+                existing.category = category
+
+            specs = specialties_map.get(name, [])
+            if specs:
+                db.query(DepartmentSpecialty).filter(
+                    DepartmentSpecialty.department_id == existing.id
+                ).delete(synchronize_session=False)
+                for sp in specs:
+                    db.add(DepartmentSpecialty(
+                        department_id=existing.id,
+                        name=sp["name"],
+                        detail=sp["detail"] or None,
+                        caption=sp.get("caption") or None,
+                        sort_order=sp.get("sort_order", 0),
+                    ))
+
+            equips = equipments_map.get(name, [])
+            if equips:
+                db.query(DepartmentEquipment).filter(
+                    DepartmentEquipment.department_id == existing.id
+                ).delete(synchronize_session=False)
+                for eq in equips:
+                    db.add(DepartmentEquipment(
+                        department_id=existing.id,
+                        name=eq["name"],
+                        model=eq["model"] or None,
+                        function_description=eq["function_description"] or None,
+                        features=eq["features"] or None,
+                        caption=eq.get("caption") or None,
+                        sort_order=eq.get("sort_order", 0),
+                    ))
+
+            db.flush()
+            updated += 1
             continue
 
         department = Department(name=name, description=desc or None, category=category)
@@ -1065,13 +1109,18 @@ async def import_departments(
     # [改进/A2] 科室批量导入留痕
     # [修复/问题25] 改用统一审计助手，消除重复样板
     audit_action(db, "import_departments", current_user.employee_id, request,
-                 detail=f"added={added}, skipped={skipped_dept}", target="departments")
+                 detail=f"added={added}, updated={updated}, skipped={skipped_dept}", target="departments")
     # [新增 2026-09-15] 补发站内信（事件：data.imported）
     _notify_data_change(
         db, current_user, "data.imported", "科室信息",
-        f"导入完成：新增 {added} 条，跳过 {skipped_dept} 条",
+        f"导入完成：新增 {added} 条，更新 {updated} 条，跳过 {skipped_dept} 条",
     )
-    return {"message": f"导入完成，成功 {added} 条，跳过 {skipped_dept} 条", "added": added, "skipped": skipped_dept}
+    return {
+        "message": f"导入完成，新增 {added} 条，更新 {updated} 条，跳过 {skipped_dept} 条",
+        "added": added,
+        "updated": updated,
+        "skipped": skipped_dept,
+    }
 
 
 # ==================== 统一员工导出/导入/模板 ====================

@@ -95,6 +95,14 @@ export const UploadProgressProvider: React.FC<{ children: React.ReactNode }> = (
   }, [entries, open]);
 
   const hasActive = entries.some((item) => item.status === 'uploading');
+  // [新增 2026-12-09] 失败项计数：原标题只看「是否仍在上传」，
+  // 全部失败时也会显示「上传完成」，用户会误以为上传成功
+  const failedCount = entries.filter((item) => item.status === 'error').length;
+  const modalTitle = (() => {
+    if (hasActive) return '正在上传附件';
+    if (failedCount > 0) return `上传结束：${failedCount} 项失败`;
+    return '上传完成';
+  })();
 
   const handleClose = () => {
     if (hasActive) return; // 上传中禁止关闭，避免用户误以为已取消
@@ -109,7 +117,7 @@ export const UploadProgressProvider: React.FC<{ children: React.ReactNode }> = (
       {children}
       <Modal
         open={open}
-        title={hasActive ? '正在上传附件' : '上传完成'}
+        title={modalTitle}
         onCancel={handleClose}
         footer={null}
         closable={!hasActive}

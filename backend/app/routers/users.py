@@ -243,6 +243,11 @@ def update_user_endpoint(
            loses_super = ROLE_SUPER_ADMIN not in new_role_names
        elif new_role is not None and new_role != ROLE_SUPER_ADMIN:
            loses_super = True
+       elif update_data.get("role_id") is not None:
+           # [安全 2026-12-09] 只传 role_id 也会整体替换角色集合
+           # （见 user_service.update_user），因此同样要纳入「最后一个超管」保护。
+           resolved = db.query(Role).filter(Role.id == update_data["role_id"]).first()
+           loses_super = resolved is None or resolved.name != ROLE_SUPER_ADMIN
        if loses_super:
            raise HTTPException(
                status_code=400,
@@ -471,7 +476,17 @@ def delete_user_endpoint(
     # [新增 2026-09-11] 站内信：清理该用户的收件记录与自定义标签（先收件人、后标签，避免外键约束）
     db.query(MessageRecipient).filter(MessageRecipient.user_id == actual_id).delete()
     db.query(MessageTag).filter(MessageTag.user_id == actual_id).delete()
-    db.query(ModificationHistory).filter(ModificationHistory.entity_id == actual_id).delete()
+    # [安全 2026-12-09] 必须同时按 entity_type 过滤。
+    # 原实现只按 entity_id 物理删除，而 entity_id 只是字符串：工号可能与科室 ID、
+    # 任务 ID 等其他实体的 ID 同值，会把无关实体的修改历史一并删掉、追溯链断裂。
+    # 人员相关的历史类型为：staff（人员资料）、user（账号）、以及导入流程写入的 work_type。
+    person_entity_types = {"staff", "user"}
+    if staff and staff.work_type:
+        person_entity_types.add(staff.work_type)
+    db.query(ModificationHistory).filter(
+        ModificationHistory.entity_id == actual_id,
+        ModificationHistory.entity_type.in_(person_entity_types),
+    ).delete(synchronize_session=False)
     db.query(Staff).filter(Staff.employee_id == actual_id).delete()
 
     # [修复 2026-09-01] 删除用户留痕（在 db.delete 之前记录，避免 user 对象失效）

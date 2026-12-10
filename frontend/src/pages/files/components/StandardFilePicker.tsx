@@ -63,7 +63,7 @@ const StandardFilePicker: React.FC<StandardFilePickerProps> = ({
     } finally {
       setLoading(false);
     }
-  }, [keyword, categoryId, limitToCategory, categoryName]);
+  }, [keyword, categoryId, limitToCategory, categoryName, message]);
 
   useEffect(() => {
     if (open) load();

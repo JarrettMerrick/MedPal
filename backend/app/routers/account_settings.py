@@ -24,7 +24,7 @@ import logging
 from datetime import timedelta
 
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request
-from sqlalchemy import func, or_
+from sqlalchemy import and_, func, or_
 from sqlalchemy.orm import Session
 
 from app.database import get_db
@@ -58,6 +58,12 @@ logger = logging.getLogger(__name__)
 logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/api/account-settings", tags=["账号设置"])
+
+# [新增 2026-12-09] 批量重置「僵尸任务」判定阈值（分钟）
+# 已启动任务：心跳超过该时长未刷新 → 视为僵尸（服务重启 / 任务异常退出后无人收尾）
+PASSWORD_RESET_HEARTBEAT_STALE_MINUTES = 15
+# 未启动任务（heartbeat_at 为空，仍在串行队列中等待）：无心跳可依，沿用原 1 小时兜底
+PASSWORD_RESET_QUEUED_STALE_MINUTES = 60
 
 # 口令模板中代表「按人区分」的占位符；模板不含它时全员将得到同一个口令
 EMPLOYEE_ID_PLACEHOLDER = "{工号}"
@@ -276,12 +282,28 @@ def reset_all_passwords(
     # 用户重复点击 / 多标签页同时提交时，第 2 个请求会被 409 拦下，前端据此切换到
     # 「进行中任务」的进度展示——从根上避免多个大事务并发写库（SQLite 写锁冲突）。
     # 顺带把超时未完成（如服务重启中断）的僵尸任务标记为失败，避免永久阻塞后续操作。
-    stale_cutoff = utc_now() - timedelta(hours=1)
+    # [调整 2026-12-09] 判定依据由「固定 1 小时」改为「心跳 + 排队兜底」：
+    #   - 已启动任务：heartbeat_at 超过 PASSWORD_RESET_HEARTBEAT_STALE_MINUTES 未刷新 → 僵尸；
+    #   - 未启动任务（heartbeat_at 为空，仍在串行队列中等待）：沿用 created_at 的 1 小时兜底。
+    # 原实现只看 created_at，排队等待串行锁（备份 / 导出打包）的正常任务可能被误判为失败。
+    # 被标记为 failed 的任务由 _run_password_reset 开头的状态二次校验拦截，不会再真正执行重置。
+    stale_now = utc_now()
     db.query(PasswordResetTask).filter(
         PasswordResetTask.status == "running",
-        PasswordResetTask.created_at < stale_cutoff,
+        or_(
+            and_(
+                PasswordResetTask.heartbeat_at.is_not(None),
+                PasswordResetTask.heartbeat_at
+                < stale_now - timedelta(minutes=PASSWORD_RESET_HEARTBEAT_STALE_MINUTES),
+            ),
+            and_(
+                PasswordResetTask.heartbeat_at.is_(None),
+                PasswordResetTask.created_at
+                < stale_now - timedelta(minutes=PASSWORD_RESET_QUEUED_STALE_MINUTES),
+            ),
+        ),
     ).update(
-        {"status": "failed", "error": "任务超时未完成（可能因服务重启中断）", "finished_at": utc_now()},
+        {"status": "failed", "error": "任务超时未完成（可能因服务重启中断）", "finished_at": stale_now},
         synchronize_session=False,
     )
     db.commit()
@@ -395,6 +417,17 @@ def _run_password_reset(
             if not task:
                 logger.warning("批量重置任务不存在: task_id=%s", task_id)
                 return
+            # [新增 2026-12-09] 执行前二次校验：任务可能已被僵尸清理标记为 failed
+            # （如排队等待串行锁期间超过阈值）。此时必须放弃执行，否则前端显示「失败」
+            # 而口令仍会被真实重置，管理员无从察觉。
+            if task.status != "running":
+                logger.warning(
+                    "批量重置任务已非运行状态，放弃执行: task_id=%s, status=%s", task_id, task.status
+                )
+                return
+            # [新增 2026-12-09] 启动即刷新心跳，供僵尸判定区分「已启动」与「仍在排队」
+            task.heartbeat_at = utc_now()
+            db.commit()
 
             changed_at = utc_now()
             # 统一口令时预计算一次哈希（bcrypt 约 0.2~0.3s/次）后整批复用
@@ -420,6 +453,8 @@ def _run_password_reset(
                     user.password_changed_at = changed_at
                 processed += len(users)
                 task.processed = processed
+                # [新增 2026-12-09] 每批刷新心跳：僵尸判定依据，避免长任务被误判为超时
+                task.heartbeat_at = utc_now()
                 db.commit()  # 分批提交：进度可见 + 缩短写锁持有时间
 
             # ---- 结果文案（区分「全员 / 单科室 / 多科室 / 空范围」四种情形）----

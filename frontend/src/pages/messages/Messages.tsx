@@ -20,7 +20,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import {
-  App, Button, Card, Col, Drawer, Empty, Form, Input, List, Pagination,
+  Alert, App, Button, Card, Col, Drawer, Empty, Form, Input, List, Pagination,
   Radio, Row, Select, Space, Table, Tabs, Tag, Tooltip, Typography, theme,
 } from 'antd';
 import {
@@ -94,6 +94,9 @@ const Messages: React.FC = () => {
   // 本页加载收件箱 / 标记已读时写入的数字会同步反映到菜单红点与铃铛，避免三处口径不一致
   const { unread, setUnread } = useMessageUnread();
   const [loading, setLoading] = useState(false);
+  // [新增 2026-12-09] 收件箱加载失败态：原先只有一次性 toast，提示消失后页面
+  // 仍显示旧数据或空态，用户无法判断是否加载成功，也没有重试入口
+  const [loadError, setLoadError] = useState('');
   const [selectedIds, setSelectedIds] = useState<number[]>([]);
   // ---- 详情 ----
   const [detail, setDetail] = useState<MessageItem | null>(null);
@@ -133,8 +136,11 @@ const Messages: React.FC = () => {
       setItems(res.items);
       setTotal(res.total);
       setUnread(res.unread);
+      setLoadError('');
     } catch (err) {
-      msg.error(getErrorMessage(err, '加载失败'));
+      const text = getErrorMessage(err, '加载失败');
+      setLoadError(text);
+      msg.error(text);
     } finally {
       setLoading(false);
     }
@@ -481,6 +487,18 @@ const Messages: React.FC = () => {
               <Button size="small" onClick={() => handleArchive(selectedIds, true)}>归档</Button>
               <Button size="small" danger icon={<DeleteOutlined />} onClick={handleBatchDelete}>删除</Button>
             </Space>
+          )}
+
+          {/* [新增 2026-12-09] 加载失败内联提示 + 重试（toast 消失后仍可见） */}
+          {loadError && (
+            <Alert
+              type="error"
+              showIcon
+              message="站内信加载失败"
+              description={loadError}
+              action={<Button size="small" onClick={() => loadInbox()}>重试</Button>}
+              style={{ marginBottom: token.marginSM }}
+            />
           )}
 
           <Table

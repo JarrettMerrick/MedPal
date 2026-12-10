@@ -14,7 +14,7 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import {
   Alert, App, Button, Card, Col, Descriptions, Divider, Dropdown, Empty, Flex, Form, Input,
-  InputNumber, List, Modal, Popconfirm, Radio, Row, Select, Space, Steps, Switch, Table, Tag,
+  InputNumber, List, Modal, Popconfirm, Radio, Row, Select, Space, Steps, Table, Tag,
   Typography, Upload, theme,
 } from 'antd';
 import type { ColumnsType } from 'antd/es/table';

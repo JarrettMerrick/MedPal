@@ -363,6 +363,49 @@ def resolve_callable(job: dict):
     return func
 
 
+def resolve_scheduled_callable(job: dict):
+    """返回**供调度器注册**的作业入口。
+
+    [安全 2026-12-09] 两处修正：
+      1) serial 作业的定时注册也要走串行锁 —— 原先调度器直接注册裸函数，
+         串行锁只在手动执行分支（run_job）里加，定时备份 / 定时 VACUUM 会与
+         手动执行、导出打包并发争抢 SQLite 写锁（database is locked / 500）。
+         锁是 RLock（见 task_queue），同一线程内的嵌套加锁不会自锁。
+      2) 记录开始时刻，供事件监听器回填真实耗时 —— 原先定时执行的
+         duration_ms 恒为 0，自动运维页看不出任务变慢。
+    """
+    func = resolve_callable(job)
+    job_id = job["id"]
+
+    def _runner(*args, **kwargs):
+        _mark_auto_start(job_id)
+        if job.get("serial"):
+            from app.services.task_queue import run_serial
+            return run_serial(func, *args, **kwargs)
+        return func(*args, **kwargs)
+
+    _runner.__name__ = f"scheduled_{job_id}"
+    return _runner
+
+
+# 定时执行的开始时刻（monotonic），由监听器在事件到达时换算为耗时
+_auto_started: dict[str, float] = {}
+
+
+def _mark_auto_start(job_id: str) -> None:
+    with _lock:
+        _auto_started[job_id] = time.monotonic()
+
+
+def _pop_auto_duration_ms(job_id: str) -> int:
+    """取走并清掉该作业本次定时执行的耗时（毫秒）；无记录返回 0。"""
+    with _lock:
+        started = _auto_started.pop(job_id, None)
+    if started is None:
+        return 0
+    return int((time.monotonic() - started) * 1000)
+
+
 def record_run(job_id: str, success: bool, message: str = "", duration_ms: int = 0) -> None:
     """记录一次执行结果（供调度器监听器与手动执行共用）"""
     with _lock:
@@ -527,21 +570,24 @@ def attach_scheduler_listener(scheduler) -> None:
 
     def _on_executed(event):
         job_id = _job_id_of(event)
-        record_run(job_id, True, "定时执行完成")
+        duration = _pop_auto_duration_ms(job_id)
+        record_run(job_id, True, "定时执行完成", duration)
         _after_auto_run(job_id, True, "定时执行完成")
 
     def _on_error(event):
         job_id = _job_id_of(event)
+        duration = _pop_auto_duration_ms(job_id)
         detail = (
             f"{type(event.exception).__name__}: {event.exception}"
             if event.exception else "未知异常"
         )
-        record_run(job_id, False, f"定时执行失败：{detail}")
+        record_run(job_id, False, f"定时执行失败：{detail}", duration)
         _after_auto_run(job_id, False, f"定时执行失败：{detail}")
         logger.error(f"定时作业执行失败 job={job_id}: {detail}")
 
     def _on_missed(event):
         job_id = _job_id_of(event)
+        _pop_auto_duration_ms(job_id)
         record_run(job_id, False, "因服务停机错过本次执行")
         _after_auto_run(job_id, False, "因服务停机错过本次执行")
 

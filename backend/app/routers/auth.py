@@ -2,6 +2,7 @@
 # Licensed under the MIT License. See LICENSE file for details.
 
 import logging
+import uuid
 from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
 from sqlalchemy.orm import Session
 
@@ -237,14 +238,19 @@ def login(req: LoginRequest, request: Request, response: Response, db: Session =
         .first()
     )
 
+    # [安全 2026-12-09] 本次登录的令牌家族标识：access 与 refresh 共用同一 fam，
+    # 使「家族吊销」在检测到 refresh 重用时能一并作废已签发的 access token。
+    family_id = uuid.uuid4().hex
     refresh_token = create_refresh_token_with_password_info(
         data={"sub": user.employee_id},
         password_changed_at=user.password_changed_at,
         remember_me=req.remember_me,
+        family_id=family_id,
     )
     access_token = create_access_token_with_password_info(
         data={"sub": user.employee_id, "role": user.role},
-        password_changed_at=user.password_changed_at
+        password_changed_at=user.password_changed_at,
+        family_id=family_id,
     )
     # [优化 2026-10-17] 用户信息统一由 build_user_info 组装（与 /auth/refresh、/auth/me 共用）
     user_info = build_user_info(user, db)
@@ -334,14 +340,18 @@ def demo_login(req: DemoLoginRequest, request: Request, response: Response, db: 
     client_ip = get_client_ip(request)
     # 快捷登录默认按「记住我」签发，便于本地反复重启服务后仍保持会话
     remember_me = True
+    # [安全 2026-12-09] 演示登录同样签发带 fam 的 access token，保持与正式登录一致
+    family_id = uuid.uuid4().hex
     refresh_token = create_refresh_token_with_password_info(
         data={"sub": user.employee_id},
         password_changed_at=user.password_changed_at,
         remember_me=remember_me,
+        family_id=family_id,
     )
     access_token = create_access_token_with_password_info(
         data={"sub": user.employee_id, "role": user.role},
         password_changed_at=user.password_changed_at,
+        family_id=family_id,
     )
     user_info = build_user_info(user, db)
     file_token = create_file_access_token(user.employee_id)
@@ -463,7 +473,10 @@ def refresh_token(
 
     new_access_token = create_access_token_with_password_info(
         data={"sub": user.employee_id, "role": user.role},
-        password_changed_at=user.password_changed_at
+        password_changed_at=user.password_changed_at,
+        # [安全 2026-12-09] 沿用上游家族标识：家族一旦被吊销，本接口换发的
+        # access token 同样立即失效，而不是靠自然过期。
+        family_id=family_id or None,
     )
     # 刷新时一并续发短期文件访问令牌，避免登录后超过 file_token 有效期（1h）图片失效
     from app.utils import create_file_access_token
@@ -601,9 +614,13 @@ def change_user_password(
     # access_token 与 refresh Cookie）都会因时间戳推进而失效；若不重新签发，用户会在
     # 改密成功的一刻被踢下线。这里续发新令牌令当前设备无缝延续，
     # 其他设备/被盗会话则全部失效 —— 即「改密 = 所有旧会话作废，当前会话重新发证」。
+    # [安全 2026-12-09] 改密后为当前会话开启**新**令牌家族：旧家族里的令牌已因
+    # 密码时间戳推进而失效；新签发的 access / refresh 共用同一 fam，保持家族语义完整。
+    new_family_id = uuid.uuid4().hex
     new_access_token = create_access_token_with_password_info(
         data={"sub": current_user.employee_id, "role": current_user.role},
         password_changed_at=current_user.password_changed_at,
+        family_id=new_family_id,
     )
     from app.utils import create_file_access_token
     new_file_token = create_file_access_token(current_user.employee_id)
@@ -621,6 +638,8 @@ def change_user_password(
                 data={"sub": current_user.employee_id},
                 password_changed_at=current_user.password_changed_at,
                 remember_me=remember_me,
+                # [安全 2026-12-09] 与上面新签发的 access token 共用同一家族
+                family_id=new_family_id,
             )
             db.commit()
             _set_refresh_cookie(request, response, new_refresh_token, remember_me=remember_me)

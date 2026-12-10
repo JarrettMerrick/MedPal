@@ -34,7 +34,7 @@ import { getRoleLabel } from '../utils/roles'; // [改进] getRoleColor 移除�
 // （feature.access 默认仅超管）。单位级「功能开关」仍由各项的 feature 字段控制，不受影响。
 // [调整 2026-09-17] 移除 PERM_SIGNAGE_ALERT：「标识预警」菜单已下线（能力并入「标识维修」页）
 // [新增 2026-10-16] 自动运维菜单门禁：沿用 PERM_SYSTEM_BACKUP（「数据备份」权限点）
-import { hasPermission, PERM_SIGNAGE_VIEW, PERM_SIGNAGE_OVERVIEW, PERM_SIGNAGE_MARKER, PERM_SIGNAGE_INSPECTION, PERM_SIGNAGE_REPAIR, PERM_SIGNAGE_FLOORPLAN, PERM_SIGNAGE_CAMPUS, PERM_SIGNAGE_CATEGORY, PERM_SIGNAGE_SUPPLIER, PERM_STAFF_VIEW_RESIGNED, PERM_DATA_EXPORT, PERM_DATA_IMPORT, PERM_USER_VIEW, PERM_ROLE_VIEW, PERM_SYSTEM_CONFIG, PERM_SYSTEM_BACKUP, PERM_USER_APPROVE, PERM_STAFF_APPROVE, PERM_FEATURE_NOTIFICATION, PERM_MESSAGE_VIEW, PERM_REGULATION_VIEW, PERM_FILE_VIEW, PERM_TASK_VIEW, PERM_PROMO_VIEW } from '../utils/permissions';
+import { hasPermission, PERM_SIGNAGE_VIEW, PERM_SIGNAGE_OVERVIEW, PERM_SIGNAGE_MARKER, PERM_SIGNAGE_INSPECTION, PERM_SIGNAGE_REPAIR, PERM_SIGNAGE_FLOORPLAN, PERM_SIGNAGE_CAMPUS, PERM_SIGNAGE_CATEGORY, PERM_SIGNAGE_SUPPLIER, PERM_STAFF_VIEW_RESIGNED, PERM_DATA_EXPORT, PERM_USER_VIEW, PERM_ROLE_VIEW, PERM_SYSTEM_CONFIG, PERM_SYSTEM_BACKUP, PERM_USER_APPROVE, PERM_STAFF_APPROVE, PERM_FEATURE_NOTIFICATION, PERM_MESSAGE_VIEW, PERM_REGULATION_VIEW, PERM_FILE_VIEW, PERM_TASK_VIEW, PERM_PROMO_VIEW } from '../utils/permissions';
 import useMediaQuery from '../hooks/useMediaQuery'; // [改进] 响应式断点 Hook
 import ChangePasswordModal from './ChangePasswordModal';
 import NotificationBell from './NotificationBell';
@@ -97,6 +97,15 @@ import type { ItemType } from 'antd/es/menu/interface';
 import pkg from '../../package.json'; // [改进] 从 package.json 读取版本号，避免硬编码导致发版遗漏（路径需指向 frontend 根目录）
 
 const { Sider, Header: AntHeader, Content } = Layout;
+
+/**
+ * [新增 2026-12-09] 仅用于标题与选中态匹配、**不渲染**到侧边菜单的路由。
+ * 「个人信息」只存在于用户下拉菜单（仅待审核账号的侧边栏才有该菜单项），
+ * 原先进入 /profile 时标题与选中态都回退到「工作台」，与页面大标题「个人信息」矛盾。
+ */
+const EXTRA_TITLE_ROUTES: { path: string; label: string }[] = [
+  { path: '/profile', label: '个人信息' },
+];
 const { Text } = Typography;
 
 // ==================== 常量 ====================
@@ -386,6 +395,8 @@ const AppLayout: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const isMobile = useMediaQuery('(max-width: 991px)'); // [改进] 替代手动 resize 监听
   const [desktopCollapsed, setDesktopCollapsed] = useState(false);
   const [mobileDrawerOpen, setMobileDrawerOpen] = useState(false);
+  // [新增 2026-12-09] 用户下拉受控展开：使键盘（Enter / 空格 / ↓）也能打开菜单
+  const [userMenuOpen, setUserMenuOpen] = useState(false);
 
   // 模态框状态
   const [showChangePwd, setShowChangePwd] = useState(false);
@@ -457,7 +468,8 @@ const AppLayout: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   ];
 
   // [改进] 按路径长度降序排列：避免 /staff-rest-area 被 /staff 前缀误匹配，修复菜单高亮停留在「人员管理」的问题
-  const sortedNav = [...allNav].sort((a, b) => b.path.length - a.path.length);
+  // [调整 2026-12-09] 合并 EXTRA_TITLE_ROUTES：让不在侧边菜单中的路由（如 /profile）也能命中标题与选中态
+  const sortedNav = [...allNav, ...EXTRA_TITLE_ROUTES].sort((a, b) => b.path.length - a.path.length);
 
   // ---- 桌面端侧边栏折叠 / 移动端抽屉关闭 ----
   const handleNavClick = () => {
@@ -794,7 +806,8 @@ const AppLayout: React.FC<{ children: React.ReactNode }> = ({ children }) => {
           onClose={() => setMobileDrawerOpen(false)}
           width={260}
           styles={{ body: { padding: 0 } }}
-          closeIcon={null}
+          // [调整 2026-12-09] 移除 closeIcon={null}：原先显式去掉关闭按钮后，
+          // 触屏用户只能点遮罩或按 Esc 关闭，缺少可见关闭入口；恢复 antd 默认关闭按钮
         >
           <div style={{ background: SIDER.bg, height: '100%' }}>
             {sidebarContent}
@@ -849,7 +862,15 @@ const AppLayout: React.FC<{ children: React.ReactNode }> = ({ children }) => {
             {features.isEnabled('messages') && !isPendingReview && <NotificationBell />}
 
             {/* 用户下拉菜单 */}
-            <Dropdown menu={{ items: userMenuItems }} placement="bottomRight" trigger={['click']}>
+            {/* [新增 2026-12-09] 键盘可达：触发器改为可聚焦（role/tabIndex）并支持
+                Enter / 空格 / ↓ 打开菜单；菜单项由 antd Menu 自身的方向键与回车处理 */}
+            <Dropdown
+              menu={{ items: userMenuItems }}
+              placement="bottomRight"
+              trigger={['click']}
+              open={userMenuOpen}
+              onOpenChange={setUserMenuOpen}
+            >
               {/* [改造 2026-09-19] 原用 Tailwind 调色板类 hover:bg-gray-50（深色下失效），
                   改用变量驱动的 .neu-user-chip：拟物下悬停为浅青凹陷底，深色自动适配 */}
               <Space
@@ -857,6 +878,17 @@ const AppLayout: React.FC<{ children: React.ReactNode }> = ({ children }) => {
                 size={8}
                 style={{ cursor: 'pointer', padding: '4px 10px', borderRadius: 'var(--radius-control)' }}
                 className="neu-user-chip"
+                role="button"
+                tabIndex={0}
+                aria-haspopup="menu"
+                aria-expanded={userMenuOpen}
+                aria-label={`用户菜单：${user?.name || '当前用户'}`}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' || e.key === ' ' || e.key === 'ArrowDown') {
+                    e.preventDefault();
+                    setUserMenuOpen(true);
+                  }
+                }}
               >
                 <Avatar
                   size={28}

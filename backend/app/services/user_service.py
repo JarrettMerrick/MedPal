@@ -165,6 +165,18 @@ def update_user(db: Session, employee_id: str, user_in: UserUpdate) -> User | No
         primary = roles[0]
         update_data["role"] = primary.name
         update_data["role_id"] = primary.id
+    # [安全 2026-12-09] 只传 role_id（未传 role / role_ids）时按「单角色替换」处理。
+    # 原实现只改镜像列 role、不动 user_roles 关联表，导致权限来源与展示不一致：
+    # 账号在列表里显示为非超管，实际仍持有超管角色（且「最后一个超管」保护被绕过）。
+    # 前端始终同时传 role_ids，不受此改动影响。
+    if role_ids is None and "role_id" in update_data and "role" not in update_data:
+        from app.models.role import Role
+        role_record = db.query(Role).filter(Role.id == update_data["role_id"]).first()
+        if role_record is None:
+            raise ValueError(f"无效角色 ID: {update_data['role_id']}")
+        update_data["role"] = role_record.name
+        roles = [role_record]
+        role_ids = [role_record.id]
     # [修复 2026-09-10] 涉及角色变更时兜底同步有效角色名（同 create_user）
     if update_data.get("role"):
         from app.services.role_initializer import sync_valid_role_names

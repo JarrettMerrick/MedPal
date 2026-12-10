@@ -162,7 +162,7 @@ const DesignFileManager: React.FC = () => {
     } finally {
       setLoading(false);
     }
-  }, [buildParams]);
+  }, [buildParams, message]);
 
   const fetchTaxonomy = useCallback(async () => {
     try {

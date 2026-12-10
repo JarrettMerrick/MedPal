@@ -349,7 +349,7 @@ const SignageDetail: React.FC = () => {
       })
       .catch(() => message.error('获取标识信息失败'))
       .finally(() => setLoading(false));
-  }, [id]);
+  }, [id, message]);
 
   // [修复 2026-09-04] 获取历史版本列表
   const fetchHistory = async () => {

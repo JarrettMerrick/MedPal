@@ -53,16 +53,29 @@ const Login: React.FC = () => {
   const { token } = useToken();
   // [新增 2026-09-10] 注册开关：开启时展示注册入口，关闭时整块不渲染（不留占位）
   const [regEnabled, setRegEnabled] = useState(false);
+  // [新增 2026-12-09] 注册开关加载状态与失败态：原先失败只 console.error，
+  // 注册入口静默消失，用户会以为「本来就没有注册入口」
+  const [regLoading, setRegLoading] = useState(true);
+  const [regLoadFailed, setRegLoadFailed] = useState(false);
+  const [regReloadTick, setRegReloadTick] = useState(0);
   // [新增 2026-10-20] 测试账号快捷登录：后端在生产环境返回 enabled=false，届时整块不渲染
   const [demoAccounts, setDemoAccounts] = useState<DemoAccount[]>([]);
   const [demoLoadingId, setDemoLoadingId] = useState<string | null>(null);
 
   useEffect(() => {
+    setRegLoading(true);
+    setRegLoadFailed(false);
     getRegistrationOptions()
       .then((opt) => setRegEnabled(!!opt.enabled))
       .catch((err) => {
         console.error('[login] 获取注册开关失败:', err);
-      });
+        setRegEnabled(false);
+        setRegLoadFailed(true);
+      })
+      .finally(() => setRegLoading(false));
+  }, [regReloadTick]);
+
+  useEffect(() => {
     getDemoAccounts()
       .then((res) => setDemoAccounts(res.enabled ? res.accounts : []))
       .catch(() => setDemoAccounts([]));
@@ -206,9 +219,10 @@ const Login: React.FC = () => {
                 </Button>
               ))}
             </Flex>
-            <Text type="secondary" style={{ fontSize: 12, display: 'block', marginTop: 8 }}>
-              生产环境自动关闭；账号密码仍为 MedPal@2026
-            </Text>
+            {/* [安全 2026-12-09] 删除「账号密码仍为 MedPal@2026」提示。
+                该文案会把明文默认口令随前端 JS 包下发到任何访问者浏览器，
+                与 2026-11-30「口令不随源码/文档公开」的加固相矛盾；
+                区块标题已写明「仅本地 / 测试环境」，无需再重复环境说明。 */}
           </div>
         )}
 
@@ -231,6 +245,22 @@ const Login: React.FC = () => {
                 提交注册申请
               </Button>
             </>
+          )}
+          {/* [新增 2026-12-09] 注册开关加载失败：明确告知并提供重试，
+              避免把「接口故障」误读成「未开放注册」 */}
+          {!regEnabled && regLoadFailed && (
+            <Alert
+              type="warning"
+              showIcon
+              message="无法确认是否开放自助注册"
+              description="注册开关加载失败，请检查网络后重试。"
+              action={(
+                <Button size="small" loading={regLoading} onClick={() => setRegReloadTick((n) => n + 1)}>
+                  重试
+                </Button>
+              )}
+              style={{ marginBottom: 12 }}
+            />
           )}
           {/* 常驻提示条：注册关闭时作为表单区唯一收尾元素，避免底部空洞 / 上重下轻 */}
           <div className="login-help-note" style={{ marginTop: regEnabled ? 18 : 0 }}>

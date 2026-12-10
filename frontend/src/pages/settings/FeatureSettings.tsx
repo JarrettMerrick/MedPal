@@ -4,10 +4,13 @@
 /**
  * 功能开关页（系统设置 → 功能开关）。
  *
- * 控制**单位级**的功能启停，与「角色管理」中的功能级权限点（feature.*）构成两层控制：
- *   1) 功能开关：整个单位是否启用该功能（本页）；
- *   2) feature.* 权限点：该角色是否可访问该功能（角色管理）。
- * 两者都通过才放行；功能内部的具体操作仍由原有细粒度权限（message.send / signage.create 等）控制。
+ * 控制**单位级**的功能启停（整个单位是否启用某模块）。
+ * 某个角色能否访问已启用的模块，由「角色管理」中该模块的细粒度权限点决定
+ * （如 message.view / signage.view / regulation.view），功能内部的具体操作同样由细粒度权限
+ * （message.send / signage.create 等）控制。
+ *
+ * 说明：权限点 feature.access 已**不参与**各模块的接口与菜单门禁，仅作为本页相关授权项的标识保留，
+ * 因此本页不再构成与权限点的「两层控制」。
  *
  * 关闭某一功能后：左侧菜单对应入口隐藏、顶部消息铃铛（站内信）隐藏、相关接口返回 403。
  * 数据不会被删除，重新开启即可继续使用。
@@ -55,7 +58,7 @@ const FeatureSettings: React.FC = () => {
   const { token } = useToken();
   const [loading, setLoading] = useState(true);
   const [items, setItems] = useState<FeatureSettingItem[]>([]);
-  // [调整 2026-09-14] 角色级门禁已合并为单一权限点，由后端顶层下发（用于统一提示，不逐卡片重复展示）
+  // 功能开关相关授权项标识，由后端顶层下发（用于统一提示，不逐卡片重复展示）
   const [permName, setPermName] = useState('feature.access');
   const [savingKey, setSavingKey] = useState<string | null>(null);
 
@@ -111,14 +114,15 @@ const FeatureSettings: React.FC = () => {
         type="info"
         showIcon
         style={{ marginBottom: token.marginMD }}
-        message="本页是「单位级」开关，与「角色管理」中的功能权限是两层控制"
+        message="本页是「单位级」开关；某个角色能否访问模块，由它的细粒度权限点决定"
         description={
           <>
-            功能开关决定<Text strong>整个单位</Text>是否启用某个模块；
-            「角色管理 → 权限配置 → 功能开关」中的 <Text code>{permName}</Text> 权限则决定
-            <Text strong>该角色</Text>能否访问这些模块（所有功能开关共用此一个权限点）。
-            两者都通过，对应角色才能看到入口；功能内部的具体操作（如群发站内信、新增标识、编辑制度）
-            仍由原有细粒度权限控制。
+            功能开关决定<Text strong>整个单位</Text>是否启用某个模块：关闭后菜单入口隐藏、相关接口返回 403。
+            某个角色能否访问已启用的模块，由「角色管理 → 权限配置」中该模块的细粒度权限点控制
+            （如 message.view / signage.view / regulation.view），两者都满足才会出现入口；
+            模块内部的具体操作（群发站内信、新增标识、编辑制度等）同样由细粒度权限控制。
+            备注：权限点 <Text code>{permName}</Text> 目前<Text strong>不参与</Text>各模块的接口与菜单门禁，
+            仅作为本设置页相关授权项的标识。
           </>
         }
       />

@@ -41,3 +41,8 @@ class PasswordResetTask(Base):
     created_by_name = Column(String(50))
     created_at = Column(DateTime)
     finished_at = Column(DateTime)
+    # [新增 2026-12-09] 心跳时间：后台任务启动时与每批提交后刷新，用于判定僵尸任务。
+    # 取代原先「按 created_at 固定 1 小时」的判定——排队等待串行锁的正常任务
+    # 可能长时间未开始处理，按创建时间判定会把它误判为失败。
+    # 为空表示任务尚未开始执行（仍在串行队列中等待）。
+    heartbeat_at = Column(DateTime)

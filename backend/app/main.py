@@ -718,24 +718,21 @@ async def enforce_password_change(request, call_next):
 
         ftoken = request.query_params.get("ftoken")
         if ftoken:
-            from app.utils import verify_file_access_token, decode_file_access_token
-            if verify_file_access_token(ftoken):
-                _db = SessionLocal()
-                try:
-                    emp_id = decode_file_access_token(ftoken)
-                    user = (
-                        _db.query(User).filter(User.employee_id == emp_id).first()
-                        if emp_id else None
-                    )
-                    # [修复/问题13] ftoken 路径同样校验账号状态
-                    if user is None or not user.is_active:
-                        return JSONResponse(status_code=403, content={"detail": "未授权访问文件"})
-                    # [修复/问题2] 与 Bearer 路径一致的文件归属校验
-                    if not _can_access_upload_path(_db, user, rel_path):
-                        return JSONResponse(status_code=403, content={"detail": "无权访问该文件"})
-                finally:
-                    _db.close()
-                return await call_next(request)
+            from app.services.auth_service import resolve_user_from_file_token
+            _db = SessionLocal()
+            try:
+                # [安全 2026-12-09] 与 Bearer 分支对齐：除 is_active 外，补上
+                # must_change_password 与「改密前签发的令牌立即失效」两项校验。
+                user, deny_reason = resolve_user_from_file_token(_db, ftoken)
+                if user is None:
+                    status_code = 401 if deny_reason == "stale" else 403
+                    return JSONResponse(status_code=status_code, content={"detail": "未授权访问文件"})
+                # [修复/问题2] 与 Bearer 路径一致的文件归属校验
+                if not _can_access_upload_path(_db, user, rel_path):
+                    return JSONResponse(status_code=403, content={"detail": "无权访问该文件"})
+            finally:
+                _db.close()
+            return await call_next(request)
         return JSONResponse(status_code=403, content={"detail": "未授权访问文件"})
 
     # [新增 2026-09-10] 公开品牌静态资源（/public 下的 Logo）：无需鉴权，直接放行
@@ -755,8 +752,15 @@ async def enforce_password_change(request, call_next):
                 try:
                     user = db.query(User).filter(User.employee_id == employee_id).first()
                     if user and user.must_change_password:
-                        # 仅允许改密接口和获取自身信息
-                        if path not in ("/api/auth/change-password", "/api/auth/me", "/api/auth/profile"):
+                        # [安全 2026-12-09] 仅放行「改密」与「只读自身信息」。
+                        # 原白名单按路径判断且包含 /api/auth/profile（PUT），导致首登
+                        # 强制改密期间仍可改个人资料并触发变更审核，与「改密前只应能改密」
+                        # 的意图矛盾；现按「方法 + 路径」精确放行，profile 不再豁免。
+                        allowed = (
+                            (request.method == "POST" and path == "/api/auth/change-password")
+                            or (request.method == "GET" and path == "/api/auth/me")
+                        )
+                        if not allowed:
                             return JSONResponse(
                                 status_code=403,
                                 content={"detail": "首次登录必须修改密码后，才能使用其他功能"}

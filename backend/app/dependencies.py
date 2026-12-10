@@ -8,7 +8,7 @@ from sqlalchemy.orm import Session
 from app.database import get_db
 from app.models.user import User
 from app.models.user_department_scope import UserDepartmentScope
-from app.services.auth_service import is_token_blacklisted
+from app.services.auth_service import is_token_blacklisted, is_token_family_revoked
 from app.utils import decode_token
 
 # [新增 2026-09-21] 本模块此前**完全没有日志**：权限/范围校验是安全关键路径，
@@ -119,14 +119,12 @@ PERM_STAFF_VIEW_RESIGNED = "staff.view_resigned"
 PERM_MESSAGE_VIEW = "message.view"            # 查看本人站内信（所有角色默认拥有）
 PERM_MESSAGE_SEND = "message.send"            # 私发给指定人员
 PERM_MESSAGE_BROADCAST = "message.broadcast"  # 按全员/科室/角色/权限群发
-# [新增 2026-09-14] 功能级权限点：控制该角色能否访问对应功能。
-# 与「系统设置 → 功能开关」构成两层控制，两者都通过才放行：
-#   1) 功能开关（单位级）：整个单位是否启用该功能；
-#   2) 本权限点（角色级）：该角色是否可访问该功能。
-# 功能内部的具体操作仍由原有细粒度权限（message.send / signage.create 等）控制。
+# [新增 2026-09-14] 功能开关权限点（历史遗留授权项）。
+# [调整 2026-09-15] 模块菜单与接口门禁已改为各模块的细粒度权限点（message.view / signage.view 等），
+# 本权限点**不参与**任何模块的接口与菜单门禁，仅作为「功能开关」设置页相关授权项的标识保留，
+# 供设置页提示管理员前往「角色管理」查看；默认仅超级管理员持有。
 # [调整 2026-09-14] 由逐功能拆分（feature.messages / feature.signage / feature.regulation）
-# 合并为**单一**权限点：一个角色要么可访问全部受功能开关管控的模块，要么全部不可访问。
-# 具体模块的启停仍由「系统设置 → 功能开关」的单位级开关分别控制。
+# 合并为**单一**权限点；具体模块的单位级启停仍由「系统设置 → 功能开关」分别控制。
 PERM_FEATURE_ACCESS = "feature.access"
 # [新增 2026-09-15] 通知设置权限点：控制角色能否访问「系统设置 → 通知设置」
 # （配置系统站内信的事件开关 / 文案模板 / 收件人范围）。
@@ -178,6 +176,16 @@ def get_current_user(
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="无效的认证凭证",
+        )
+    # [安全 2026-12-09] 令牌家族吊销必须覆盖 access token。
+    # 原实现只在 /auth/refresh 里检查家族，攻击者窃取的 access token 在自然过期前
+    # （最长 15 分钟）仍可调用全部接口，与「吊销该次登录派生出的全部令牌」不符。
+    # 旧版本签发、不含 fam 声明的令牌不受此检查影响，随自然过期淘汰。
+    family_id = payload.get("fam")
+    if family_id and is_token_family_revoked(db, family_id):
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="认证凭证已失效，请重新登录",
         )
     employee_id = payload.get("sub")
     if not employee_id:

@@ -25,7 +25,6 @@ import FeatureRouteGuard from './components/FeatureRouteGuard';
 import {
   PERM_USER_VIEW,
   PERM_DATA_EXPORT,
-  PERM_DATA_IMPORT,
   PERM_STAFF_VIEW_RESIGNED,
   PERM_ROLE_VIEW,
   PERM_SYSTEM_CONFIG,

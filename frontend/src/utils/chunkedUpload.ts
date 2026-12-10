@@ -125,9 +125,9 @@ export async function uploadTaskAttachmentChunked(
 ): Promise<ChunkedUploadResult> {
   const { taskId, file, purpose, onProgress, signal } = options;
   const key = recordKey(taskId, purpose, file);
-  let report = (percent: number) => { onProgress?.(percent); };
+  const report = (percent: number) => { onProgress?.(percent); };
 
-  let session = await (async () => {
+  const session = await (async () => {
     const saved = readRecord(key);
     if (saved) {
       try {

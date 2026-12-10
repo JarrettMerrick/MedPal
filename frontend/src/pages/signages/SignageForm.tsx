@@ -245,7 +245,7 @@ const SignageForm: React.FC<SignageFormProps> = ({ recordHistory = false }) => {
     campusApi.getAllCampuses()
       .then(setCampuses)
       .catch(() => messageApi.error('获取院区列表失败'));
-  }, []);
+  }, [messageApi]);
 
   // 加载标识分类和供应商列表
   useEffect(() => {
@@ -263,7 +263,7 @@ const SignageForm: React.FC<SignageFormProps> = ({ recordHistory = false }) => {
     getAllDepartments()
       .then((list) => setDepartments(list.map((d) => ({ id: d.id, name: d.name }))))
       .catch(() => messageApi.error('获取科室列表失败'));
-  }, []);
+  }, [messageApi]);
 
   // 当选择院区时，加载对应的楼栋列表
   useEffect(() => {
@@ -278,7 +278,7 @@ const SignageForm: React.FC<SignageFormProps> = ({ recordHistory = false }) => {
       setBuildings([]);
       setFloors([]);
     }
-  }, [selectedCampusId]);
+  }, [selectedCampusId, messageApi]);
 
   // 当选择楼栋时，加载对应的楼层列表
   useEffect(() => {
@@ -290,7 +290,7 @@ const SignageForm: React.FC<SignageFormProps> = ({ recordHistory = false }) => {
     } else {
       setFloors([]);
     }
-  }, [selectedBuildingId]);
+  }, [selectedBuildingId, messageApi]);
 
   // [新增 2026-09-12] 当选择楼层时，加载该楼层已划分的区域列表（供「楼层导视/宣传」多选）
   // 区域数据来源于「院区管理」→ 楼层 → 区域，与院区管理保持同一数据源
@@ -303,7 +303,7 @@ const SignageForm: React.FC<SignageFormProps> = ({ recordHistory = false }) => {
     } else {
       setAreas([]);
     }
-  }, [selectedFloorId]);
+  }, [selectedFloorId, messageApi]);
 
   // 编辑模式下加载现有数据
   useEffect(() => {

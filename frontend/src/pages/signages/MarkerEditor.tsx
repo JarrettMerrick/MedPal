@@ -156,7 +156,7 @@ const MarkerEditor: React.FC = () => {
     } else {
       setPoints([]);
     }
-  }, [selectedPlan]);
+  }, [selectedPlan, message]);
 
   useEffect(() => { transformRef.current = { zoom, panX, panY }; }, [zoom, panX, panY]);
 
@@ -214,7 +214,7 @@ const MarkerEditor: React.FC = () => {
       .then((r) => { setSignages(r.items); })
       .catch(() => message.error('获取标识列表失败'))
       .finally(() => setBindLoading(false));
-  }, []);
+  }, [message]);
 
   // [修复 2026-09-05] 滚轮缩放（以光标为锚点），需 passive:false 阻止页面滚动。
   // 关键修复：依赖改为 selectedPlan——此前空依赖导致 effect 在首帧执行时底图尚未挂载

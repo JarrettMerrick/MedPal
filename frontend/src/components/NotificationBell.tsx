@@ -45,14 +45,18 @@ const NotificationBell: React.FC = () => {
   const { unread, setUnread } = useMessageUnread();
   const [items, setItems] = useState<MessageItem[]>([]);
   const [open, setOpen] = useState(false);
+  // [新增 2026-12-09] 加载失败态：原先 catch 里直接 ignore，弹层会把「接口故障」
+  // 显示成「暂无站内信」，用户无法察觉异常，也没有重试入口
+  const [loadError, setLoadError] = useState(false);
 
   const fetchRecent = async () => {
     try {
       const data = await listInbox({ page: 1, page_size: PAGE_SIZE });
       setItems(data.items);
       setUnread(data.unread);
+      setLoadError(false);
     } catch {
-      // ignore
+      setLoadError(true);
     }
   };
 
@@ -91,7 +95,9 @@ const NotificationBell: React.FC = () => {
   };
 
   const popoverContent = (
-    <div style={{ width: 340 }}>
+    // [调整 2026-12-09] 固定 340px 在 320~360px 窄屏上比视口还宽，会横向溢出；
+    // 改为「340px 与视口留白 32px 取较小值」
+    <div style={{ width: 'min(340px, calc(100vw - 32px))' }}>
       {/* 标题栏 */}
       <div
         style={{
@@ -112,7 +118,15 @@ const NotificationBell: React.FC = () => {
       </div>
 
       {/* 列表 */}
-      {items.length === 0 ? (
+      {loadError ? (
+        // [新增 2026-12-09] 失败态与空态分开，避免把故障伪装成「没有消息」
+        <div style={{ textAlign: 'center', padding: `${token.paddingLG}px 0` }}>
+          <Text type="danger" style={{ display: 'block', marginBottom: token.marginXS }}>
+            站内信加载失败
+          </Text>
+          <Button size="small" onClick={fetchRecent}>重试</Button>
+        </div>
+      ) : items.length === 0 ? (
         <div style={{ textAlign: 'center', padding: `${token.paddingLG}px 0` }}>
           <Text type="secondary">暂无站内信</Text>
         </div>

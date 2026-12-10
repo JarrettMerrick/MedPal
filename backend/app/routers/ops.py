@@ -351,12 +351,12 @@ def _require_ops_viewer(db: Session, current_user: User | None, ftoken: str | No
     """
     if not current_user:
         if ftoken:
-            from app.utils import decode_file_access_token
-            emp_id = decode_file_access_token(ftoken)
-            if emp_id:
-                candidate = db.query(User).filter(User.employee_id == emp_id).first()
-                if candidate and candidate.is_active:
-                    current_user = candidate
+            # [安全 2026-12-09] 统一走 resolve_user_from_file_token：除 is_active 外
+            # 还校验 must_change_password 与「改密前签发的令牌立即失效」
+            from app.services.auth_service import resolve_user_from_file_token
+            candidate, _deny_reason = resolve_user_from_file_token(db, ftoken)
+            if candidate is not None:
+                current_user = candidate
         if not current_user:
             raise HTTPException(status_code=401, detail="未登录")
 

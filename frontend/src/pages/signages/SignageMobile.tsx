@@ -118,7 +118,7 @@ const SignageMobile: React.FC = () => {
     } finally {
       setHistoryLoading(false);
     }
-  }, [fCode, fInspector, fRange]);
+  }, [fCode, fInspector, fRange, message]);
 
   // [修复 2026-09-08] 兼容二维码内容：新码只编码纯编号；旧码编码了
   // “标识编码：XXX / 院区： / 位置：”整段文本。这里统一提取出纯编号再去匹配。
@@ -146,7 +146,7 @@ const SignageMobile: React.FC = () => {
     } finally {
       setLookupLoading(false);
     }
-  }, [code]);
+  }, [code, message]);
 
   // ===== 摄像头扫码（html5-qrcode）=====
   // [修复 2026-09-08] 摄像头无法打开的根因：Html5Qrcode 构造函数要求 #qr-reader
@@ -228,7 +228,7 @@ const SignageMobile: React.FC = () => {
       }
     })();
     return () => { cancelled = true; };
-  }, [scanning, stopScan]);
+  }, [scanning, stopScan, message]);
 
   // 卸载时释放摄像头
   useEffect(() => () => { stopScan(); }, [stopScan]);

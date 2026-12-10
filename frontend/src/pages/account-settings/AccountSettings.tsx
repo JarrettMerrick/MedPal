@@ -30,8 +30,11 @@ import PageHeader from '../../components/PageHeader';
 const { Text } = Typography;
 const { useToken } = theme;
 
-/** 口令模板为空时的内置默认（与后端 DEFAULT_PASSWORD_TEMPLATE_FALLBACK 一致） */
-const FALLBACK_TEMPLATE = 'MedPal@2026';
+/**
+ * 口令模板为空时的「实际生效模板」由后端下发（default_password_template_effective），
+ * [安全 2026-12-09] 前端不再硬编码内置默认值 —— 该常量会随 JS 包公开，
+ * 等于把新建账号的默认口令明文发给任何能取到静态资源的人。
+ */
 /** 预览用的示例工号 */
 const PREVIEW_EMPLOYEE_ID = '905182';
 
@@ -48,6 +51,8 @@ const AccountSettings: React.FC = () => {
   const [loading, setLoading] = useState(true);
   const [savingPwd, setSavingPwd] = useState(false);
   const [savingReg, setSavingReg] = useState(false);
+  /** 后端下发的「实际生效模板」（模板留空时即内置默认），用于预览与统一口令警示 */
+  const [serverTemplate, setServerTemplate] = useState('');
 
   // [新增 2026-09-14] 批量重置密码
   // [调整 2026-09-15] 改为后台任务 + 进度条：弹窗按阶段切换（确认 → 进行中 → 结果）
@@ -71,7 +76,7 @@ const AccountSettings: React.FC = () => {
   const canReset = canEdit && hasPermission(user, PERM_USER_RESET_PWD);
   // 实时预览：随输入变化，便于管理员确认模板效果
   const template = Form.useWatch('default_password_template', form) ?? '';
-  const effectiveTemplate = (template || '').trim() || FALLBACK_TEMPLATE;
+  const effectiveTemplate = (template || '').trim() || serverTemplate;
   const preview = effectiveTemplate.replace('{工号}', PREVIEW_EMPLOYEE_ID);
   // 模板不含 {工号} 时，所有被重置的账号会拿到**同一个**口令，界面须重点警示
   const isUniformTemplate = !effectiveTemplate.includes('{工号}');
@@ -112,6 +117,7 @@ const AccountSettings: React.FC = () => {
     setLoading(true);
     try {
       const data = await getAccountSettings();
+      setServerTemplate(data.default_password_template_effective ?? '');
       form.setFieldsValue({
         default_password_template: data.default_password_template,
         registration_enabled: data.registration_enabled,
@@ -276,7 +282,7 @@ const AccountSettings: React.FC = () => {
               <Form.Item
                 label="默认密码规则（模板）"
                 name="default_password_template"
-                extra="支持 {工号} 占位符，例如：MedPal@{工号} → MedPal@905182；留空则使用默认 MedPal@2026"
+                extra="支持 {工号} 占位符，例如：MedPal@{工号} → MedPal@905182；留空则使用系统内置默认模板（见下方预览）"
                 rules={[{ max: 50, message: '最多 50 个字符' }]}
               >
                 <Input placeholder="例如：MedPal@{工号}" maxLength={50} showCount allowClear />

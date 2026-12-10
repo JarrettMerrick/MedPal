@@ -40,7 +40,7 @@ export interface FeatureSettingItem {
 
 /** 功能开关设置页汇总（需 system.config 权限） */
 export interface FeatureSettingsResult {
-  /** 角色级门禁：所有功能开关**共用**的同一个权限点（合并后为 feature.access） */
+  /** 功能开关相关授权项的标识（feature.access）；不参与各模块门禁，模块访问由细粒度权限点决定 */
   permission: string;
   features: FeatureSettingItem[];
 }

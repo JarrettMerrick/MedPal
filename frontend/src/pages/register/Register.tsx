@@ -48,17 +48,24 @@ const Register: React.FC = () => {
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
   const [done, setDone] = useState<{ rejectReason: string | null } | null>(null);
+  // [新增 2026-12-09] 注册选项加载失败态：原先失败被当作「未开放自助注册」，
+  // 把网络/接口故障误报成管理员未开启注册，且没有重试入口
+  const [loadError, setLoadError] = useState('');
+  const [reloadTick, setReloadTick] = useState(0);
   const navigate = useNavigate();
 
   useEffect(() => {
+    setLoading(true);
+    setLoadError('');
     getRegistrationOptions()
       .then(setOptions)
       .catch((err) => {
         console.error('[register] 获取注册选项失败:', err);
-        setOptions({ enabled: false, work_types: [], departments: [] });
+        setOptions(null);
+        setLoadError(getErrorMessage(err, '获取注册选项失败'));
       })
       .finally(() => setLoading(false));
-  }, []);
+  }, [reloadTick]);
 
   const handleSubmit = async (values: RegisterFormValues) => {
     setError('');
@@ -94,6 +101,28 @@ const Register: React.FC = () => {
           {loading ? (
             <div style={{ textAlign: 'center', padding: '48px 0' }}>
               <Spin />
+            </div>
+          ) : loadError ? (
+            /* ⓪ [新增 2026-12-09] 注册选项加载失败：与「未开放注册」区分开，并提供重试 */
+            <div>
+              <Alert
+                type="error"
+                showIcon
+                message="注册信息加载失败"
+                description={`${loadError}。请检查网络后重试，或联系管理员。`}
+              />
+              <Button
+                type="primary"
+                block
+                size="large"
+                style={{ marginTop: 20 }}
+                onClick={() => setReloadTick((n) => n + 1)}
+              >
+                重试
+              </Button>
+              <Button block size="large" style={{ marginTop: 12 }} onClick={() => navigate('/login')}>
+                返回登录
+              </Button>
             </div>
           ) : !options?.enabled ? (
             /* ① 未开放自助注册 */

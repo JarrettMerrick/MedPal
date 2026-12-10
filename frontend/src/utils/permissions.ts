@@ -94,11 +94,9 @@ export const PERM_STAFF_VIEW_RESIGNED = 'staff.view_resigned';
 export const PERM_MESSAGE_VIEW = 'message.view';
 export const PERM_MESSAGE_SEND = 'message.send';
 export const PERM_MESSAGE_BROADCAST = 'message.broadcast';
-// [新增 2026-09-14] 功能级权限点：控制该角色能否访问对应功能。
-// 与「系统设置 → 功能开关」构成两层控制，两者都通过才放行；
-// 功能内部的具体操作仍由上面的细粒度权限（message.send / signage.create 等）控制。
-// [调整 2026-09-14] 所有功能开关权限合并为**单一**权限点「功能开关」：
-// 一个角色要么可访问全部受开关管控的模块，要么全部不可访问；
+// [新增 2026-09-14] 功能开关权限点（历史遗留授权项）。
+// [调整 2026-09-15] 模块菜单与接口门禁已改为各模块的细粒度权限点（message.view / signage.view 等），
+// 本权限点**不参与**任何模块的接口与菜单门禁，仅作为「功能开关」设置页相关授权项的标识保留；
 // 各模块的单位级启停仍由「系统设置 → 功能开关」分别控制。
 export const PERM_FEATURE_ACCESS = 'feature.access';
 // [新增 2026-09-15] 通知设置：控制角色能否访问「系统设置 → 通知设置」

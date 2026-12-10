@@ -33,4 +33,12 @@
   input:focus {
     outline: none;
   }
+
+  /* [新增 2026-12-09] 键盘聚焦时补回可见焦点环：
+     上面的 `input:focus { outline: none }` 会让经典模式下输入框失去焦点指示；
+     `:focus-visible` 仅在键盘导航时命中，鼠标点击观感不变。 */
+  input:focus-visible {
+    outline: 2px solid var(--accent, #0e7f8a);
+    outline-offset: 1px;
+  }
 }

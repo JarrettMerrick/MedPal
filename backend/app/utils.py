@@ -271,13 +271,22 @@ def create_refresh_token(data: dict) -> str:
     return jwt.encode(to_encode, settings.secret_key, algorithm=settings.algorithm)
 
 
-def create_access_token_with_password_info(data: dict, password_changed_at: Optional[datetime] = None, expires_delta: Optional[timedelta] = None) -> str:
-    """创建包含密码修改时间的 access token"""
+def create_access_token_with_password_info(data: dict, password_changed_at: Optional[datetime] = None, expires_delta: Optional[timedelta] = None, family_id: Optional[str] = None) -> str:
+    """创建包含密码修改时间的 access token
+
+    [安全 2026-12-09] 新增 `family_id`：写入 `fam` 声明，使「令牌家族吊销」也能
+    作用到 access token。此前家族吊销只拉黑 family_id 的 refresh token，
+    攻击者已窃取的 access token 在自然过期前（最长 15 分钟）仍可调用全部接口，
+    与 README「立即吊销该次登录派生出的全部令牌」的承诺不符。
+    调用方必须传入与本次会话 refresh token 相同的 family_id，否则家族校验无从生效。
+    """
     to_encode = data.copy()
     expire = datetime.now(timezone.utc) + (
         expires_delta or timedelta(minutes=settings.access_token_expire_minutes)
     )
     to_encode.update({"exp": expire})
+    if family_id:
+        to_encode.update({"fam": family_id})
     if password_changed_at:
         to_encode.update({"pwd_changed_at": _to_utc_timestamp(password_changed_at)})
     return jwt.encode(to_encode, settings.secret_key, algorithm=settings.algorithm)
@@ -339,7 +348,13 @@ import time as _time
 import base64
 
 
-def create_file_access_token(employee_id: str, expires_in: int = 3600) -> str:
+# [安全 2026-12-09] 文件访问令牌的默认有效期（秒）。
+# 单独提为常量：消费方需要用「过期时间 - TTL」反推签发时刻，
+# 以判断该令牌是否在用户改密之前签发（见 decode_file_access_token_detail）。
+FILE_ACCESS_TOKEN_TTL = 3600
+
+
+def create_file_access_token(employee_id: str, expires_in: int = FILE_ACCESS_TOKEN_TTL) -> str:
     """生成短期文件访问令牌，用于静态文件 URL 的 ?ftoken= 参数。
 
     与 JWT 不同，该令牌仅含工号与过期时间并经 HMAC 签名，
@@ -369,6 +384,31 @@ def verify_file_access_token(token: str) -> bool:
         return False
 
 
+def decode_file_access_token_detail(token: str) -> tuple[str | None, int | None]:
+    """解析并校验文件访问令牌，返回 `(工号, 过期时间戳)`；校验失败返回 `(None, None)`。
+
+    [安全 2026-12-09] 新增：消费方除工号外还需要**签发时刻**（= 过期时间 - TTL），
+    才能判断该令牌是否在用户改密之前签发，从而与 Bearer 路径的
+    `is_token_stale_after_password_change` 口径保持一致。
+    """
+    try:
+        raw = base64.urlsafe_b64decode(token.encode()).decode()
+        parts = raw.split(":")
+        if len(parts) != 3:
+            return None, None
+        employee_id, exp, sig = parts
+        exp_ts = int(exp)
+        if _time.time() > exp_ts:
+            return None, None
+        payload = f"{employee_id}:{exp}"
+        expected = hmac.new(settings.secret_key.encode(), payload.encode(), hashlib.sha256).hexdigest()
+        if not hmac.compare_digest(expected, sig):
+            return None, None
+        return employee_id, exp_ts
+    except Exception:
+        return None, None
+
+
 def decode_file_access_token(token: str) -> str | None:
     """从文件访问令牌中解析出工号（用于下载等场景定位用户）。
 
@@ -376,18 +416,5 @@ def decode_file_access_token(token: str) -> str | None:
     `employee_id:exp:任意sig` 的 base64 串冒充任意用户（身份伪造漏洞）。
     原实现漏校验签名，已在导出包下载接口被直接利用，导致可绕过鉴权下载包。
     """
-    try:
-        raw = base64.urlsafe_b64decode(token.encode()).decode()
-        parts = raw.split(":")
-        if len(parts) != 3:
-            return None
-        employee_id, exp, sig = parts
-        if _time.time() > int(exp):
-            return None
-        payload = f"{employee_id}:{exp}"
-        expected = hmac.new(settings.secret_key.encode(), payload.encode(), hashlib.sha256).hexdigest()
-        if not hmac.compare_digest(expected, sig):
-            return None
-        return employee_id
-    except Exception:
-        return None
+    employee_id, _exp = decode_file_access_token_detail(token)
+    return employee_id

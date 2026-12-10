@@ -173,7 +173,7 @@ const DepartmentForm: React.FC = () => {
         const compR = await uploadApi.post(`/upload/${uploadId}/complete`).then(r => r.data);
         const newImg: SpecialtyImage = { id: compR.image_id, specialty_id: specId, image_url: compR.image_url, caption: file.name.split('.')[0], sort_order: 0 };
         const u = [...specialties]; if (!u[specIdx].images) u[specIdx].images = []; (u[specIdx].images as SpecialtyImage[]).push(newImg); setSpecialties(u); input.value = '';
-      } catch (err: unknown) { setError(getErrorMessage(err, '上传失败')); } finally { setUploadingSpec(null); }
+      } catch (err: unknown) { setError(`特色技术「${specialties[specIdx]?.name || `第 ${specIdx + 1} 项`}」图片上传失败：${getErrorMessage(err, '上传失败')}`); } finally { setUploadingSpec(null); }
     } else {
       const url = URL.createObjectURL(file); trackPendingUrl(url); const u = [...specialties];
       if (!u[specIdx]._pendingImages) u[specIdx]._pendingImages = []; u[specIdx]._pendingImages!.push({ file, preview: url, caption: '' }); setSpecialties(u); input.value = '';
@@ -203,7 +203,7 @@ const DepartmentForm: React.FC = () => {
         const compR = await uploadApi.post(`/upload/${uploadId}/complete`).then(r => r.data);
         const newImg: EquipmentImage = { id: compR.image_id, equipment_id: equipId, image_url: compR.image_url, caption: file.name.split('.')[0], sort_order: 0 };
         const u = [...equipments]; if (!u[equipIdx].images) u[equipIdx].images = []; (u[equipIdx].images as EquipmentImage[]).push(newImg); setEquipments(u); input.value = '';
-      } catch (err: unknown) { setError(getErrorMessage(err, '上传失败')); } finally { setUploadingEquip(null); }
+      } catch (err: unknown) { setError(`特色设备「${equipments[equipIdx]?.name || `第 ${equipIdx + 1} 项`}」图片上传失败：${getErrorMessage(err, '上传失败')}`); } finally { setUploadingEquip(null); }
     } else {
       const url = URL.createObjectURL(file); trackPendingUrl(url); const u = [...equipments];
       if (!u[equipIdx]._pendingImages) u[equipIdx]._pendingImages = []; u[equipIdx]._pendingImages!.push({ file, preview: url, caption: '' }); setEquipments(u); input.value = '';

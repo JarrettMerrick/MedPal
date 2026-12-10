@@ -4,6 +4,7 @@
 import logging
 from datetime import datetime, timedelta, timezone
 
+from sqlalchemy import or_
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -287,6 +288,36 @@ def is_token_blacklisted(db: Session, token: str) -> bool:
     return db.query(TokenBlacklist).filter(TokenBlacklist.token == token).first() is not None
 
 
+def resolve_user_from_file_token(db: Session, ftoken: str) -> tuple[User | None, str]:
+    """用 `?ftoken=` 短期文件令牌解析用户，并按 Bearer 路径的同等口径校验账号状态。
+
+    [安全 2026-12-09] 原先三处 ftoken 消费点（静态文件中间件、导出包下载、孤儿文件
+    预览/下载）都只校验 `is_active`，比 Bearer 路径少两项：
+      · `must_change_password` —— 首登强制改密期间不应能读取人员照片等 PHI 文件；
+      · 改密后 staleness —— 改密/重置前签发的 ftoken 应立即失效，而不是继续可用 1 小时。
+    返回 `(用户, 拒绝原因)`；校验通过时原因为空字符串。
+    """
+    from app.utils import (
+        FILE_ACCESS_TOKEN_TTL,
+        decode_file_access_token_detail,
+        is_token_stale_after_password_change,
+    )
+
+    employee_id, exp_ts = decode_file_access_token_detail(ftoken)
+    if not employee_id or exp_ts is None:
+        return None, "invalid"
+    user = db.query(User).filter(User.employee_id == employee_id).first()
+    if user is None or not user.is_active:
+        return None, "inactive"
+    if user.must_change_password:
+        return None, "must_change_password"
+    # ftoken 不内嵌改密时间，用「过期时间 - TTL」反推签发时刻做同等比对
+    issued_at = exp_ts - FILE_ACCESS_TOKEN_TTL
+    if is_token_stale_after_password_change(issued_at, user.password_changed_at):
+        return None, "stale"
+    return user, ""
+
+
 # [修复/问题3] refresh_token 轮换宽限期（秒）。
 # 刷新时旧令牌会立即进入黑名单，但同一浏览器可能因并发请求 / 多标签页在极短时间内
 # 重复使用同一旧令牌（此时上一条响应的 Set-Cookie 尚未生效）。若直接判为「已吊销」
@@ -374,9 +405,11 @@ def cleanup_expired_blacklist(db: Session) -> int:
     now = utc_now()
     deleted = db.query(TokenBlacklist).filter(TokenBlacklist.expires_at < now).delete()
     # [修复/问题14] 顺带清理过期超过 1 天的限流记录，避免表无限增长
+    # [修复 2026-12-09] 条件补上「封禁已结束」的记录：原条件要求 blocked_until IS NULL，
+    # 被封禁后不再来访的 IP 会永久残留（封禁期内 blocked_until 非空）。
     db.query(RateLimitRecord).filter(
         RateLimitRecord.window_start < now - timedelta(days=1),
-        RateLimitRecord.blocked_until.is_(None),
+        or_(RateLimitRecord.blocked_until.is_(None), RateLimitRecord.blocked_until < now),
     ).delete(synchronize_session=False)
     db.commit()
     return deleted
@@ -389,9 +422,10 @@ def prune_rate_limits(db: Session) -> int:
     限流状态已持久化到数据库，改为清理库中过期记录，避免表无限增长。
     """
     cutoff = utc_now() - timedelta(days=1)
+    # [修复 2026-12-09] 同上：封禁已结束的记录也纳入清理，避免永久残留
     deleted = db.query(RateLimitRecord).filter(
         RateLimitRecord.window_start < cutoff,
-        RateLimitRecord.blocked_until.is_(None),
+        or_(RateLimitRecord.blocked_until.is_(None), RateLimitRecord.blocked_until < utc_now()),
     ).delete(synchronize_session=False)
     db.commit()
     return deleted
