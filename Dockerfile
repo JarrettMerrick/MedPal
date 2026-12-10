@@ -1,7 +1,7 @@
 # ============================================================================
 # MedPal 医院宣传信息管理系统 —— 单镜像构建（前端构建 + 后端运行）
 # ----------------------------------------------------------------------------
-# 构建：docker build -t medpal:1.6.1-portal .
+# 构建：docker build -t medpal:1.6.2-portal .
 # 运行：见 README「Docker 部署」（必须注入 SECRET_KEY，并挂载 /app/data）
 #
 # 镜像内布局：
@@ -17,7 +17,7 @@
 #     --build-arg NPM_REGISTRY=https://registry.npmmirror.com \
 #     --build-arg PIP_INDEX_URL=https://pypi.tuna.tsinghua.edu.cn/simple \
 #     --build-arg APT_MIRROR=mirrors.tuna.tsinghua.edu.cn \
-#     -t medpal:1.6.1-portal .
+#     -t medpal:1.6.2-portal .
 # ============================================================================
 
 # 可覆盖的镜像源（默认官方源，海外构建不受影响）
