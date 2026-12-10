@@ -13,7 +13,7 @@ services:
     build:
       context: .
       dockerfile: Dockerfile
-    image: medpal:1.6.0-portal
+    image: medpal:1.6.1-portal
     container_name: medpal
     restart: unless-stopped
 

@@ -29,7 +29,7 @@ docker run -d --name medpal --restart unless-stopped \
   --env-file /opt/medpal/.env \
   -e DATA_ROOT=/app/data \
   -v /opt/medpal/data:/app/data \
-  medpal:1.6.0-portal
+  medpal:1.6.1-portal
 
 sleep 15
 docker ps --filter name=medpal --format '{{.Names}} {{.Status}} {{.Ports}}'

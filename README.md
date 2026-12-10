@@ -1,4 +1,4 @@
-# MedPal 医院宣传信息管理系统 V1.6.0
+# MedPal 医院宣传信息管理系统 V1.6.1
 
 - **仓库地址**：https://github.com/JarrettMerrick/MedPal
 - **部署与运维**：见下文「🚀 快速开始（Docker）」与「❓ 常见问题」
@@ -155,7 +155,7 @@ docker compose up -d --build
 - 数据全部落在宿主机 `./data`（数据库 / 上传 / 备份 / 日志），重建容器不丢数据；
 - **跨平台注意**：Windows / macOS 通过 Docker Desktop 挂载共享目录时，SQLite 的 WAL 模式会报 `disk I/O error`，
   需在 `.env` 中设置 `SQLITE_WAL_ENABLED=false`，Linux 生产环境保持默认 `true`；
-- **离线部署**：目标机器无外网时，在可联网机器上 `docker save medpal:1.6.0-portal -o medpal.tar`，
+- **离线部署**：目标机器无外网时，在可联网机器上 `docker save medpal:1.6.1-portal -o medpal.tar`，
   拷贝后在目标机器 `docker load -i medpal.tar`，再 `docker compose up -d`（不重建容器即保留 `./data`）；
 - **升级与回滚**：升级直接 `docker compose up -d --build`，启动时自动补表结构与权限点；
   回滚前先 `docker compose down`，再用改动前的镜像挂载同一份 `./data` 启动，
