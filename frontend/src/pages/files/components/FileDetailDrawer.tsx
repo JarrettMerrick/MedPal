@@ -114,7 +114,7 @@ const FileDetailDrawer: React.FC<FileDetailDrawerProps> = ({
   }, [open, detail]);
 
   // [调整 2026-09-17] 分类沿用标识分类（扁平结构），直接映射为选项；
-  // 分类维护在「标识设置 → 标识分类」，此处仅用于给文件归类
+  // [调整 2026-12-10] 分类维护在文件管理页的「分类管理」弹窗内（原为标识分类设置页）
   const categoryOptions = useMemo(
     () => categories.map((category) => ({
       value: category.id,

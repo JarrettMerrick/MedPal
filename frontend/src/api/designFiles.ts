@@ -320,11 +320,30 @@ export const downloadFilesZip = (
  * 分类列表（含每个分类下的文件数）。
  *
  * [调整 2026-09-17] 数据源为「标识设置 → 标识分类」（扁平结构）。
- * 文件管理页**不提供分类的增删改入口**：维护请前往标识分类设置页
- * （/signage-categories，需 signage.category 权限）。
+ * [调整 2026-12-10] 文件管理内可直接维护分类（方案 A）：写接口挂在 file 开关下，
+ * 因此「标识平面与标识设置」关闭时仍可用；权限仍要求 signage.category。
  */
 export const listFileCategories = (): Promise<{ items: FileCategoryItem[] }> =>
   api.get('/file-categories').then((r) => r.data);
+
+/** 新建分类（写入标识分类表，与标识分类设置页共用同一份数据） */
+export const createFileCategory = (payload: {
+  name: string; code: string; description?: string; color?: string; is_active?: boolean;
+}): Promise<{ id: number; name: string; code: string }> =>
+  api.post('/file-categories', payload).then((r) => r.data);
+
+/** 更新分类（仅名称/编码/描述/颜色/启用状态） */
+export const updateFileCategory = (
+  id: number,
+  payload: {
+    name?: string; code?: string; description?: string; color?: string; is_active?: boolean;
+  },
+): Promise<{ id: number; name: string; code: string }> =>
+  api.put(`/file-categories/${id}`, payload).then((r) => r.data);
+
+/** 删除分类（仍被文件或标识引用时后端会拒绝） */
+export const deleteFileCategory = (id: number): Promise<{ ok: boolean }> =>
+  api.delete(`/file-categories/${id}`).then((r) => r.data);
 
 // ==================== 标签 ====================
 

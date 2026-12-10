@@ -5,12 +5,15 @@
  * 文件库左侧分类栏。
  *
  * [调整 2026-09-17] 需求：文件管理中的分类**沿用「标识设置 → 标识分类」**，
- * 且**不提供分类的增删改入口**——分类维护统一在标识分类设置页完成。
  * 因此本组件由原「可编辑的分类树」改为**只读分类列表**：
  *   - 虚拟节点：全部文件 / 标准设计文件 / 未分类 / 回收站（固定，不可编辑）
  *   - 分类列表：标识分类（扁平结构，无层级），点击即按该分类筛选文件
- *   - 区块标题旁提供「维护」入口（仅在拥有 signage.category 权限时展示），
- *     跳转至「标识设置 → 标识分类」页面
+ *   - 区块标题旁提供「维护」入口（仅在拥有 signage.category 权限时展示）
+ *
+ * [调整 2026-12-10] 「维护」原为跳转 /signage-categories，但该路由受
+ * 「标识平面与标识设置」功能开关管控（FeatureRouteGuard 按 /signage 前缀拦截），
+ * 开关关闭时点击会被重定向回工作台。现改为触发 onManage 回调，
+ * 由父组件打开分类管理弹窗（接口走 /api/file-categories，挂 file 开关）。
  *
  * 说明：标识分类本身无父子层级，故不再使用树形控件；
  * 已禁用的分类仍会展示（历史文件可能仍归属其中），以弱化样式区分。
@@ -21,7 +24,6 @@ import {
   DeleteOutlined as TrashIcon, FolderOpenOutlined, InboxOutlined, SettingOutlined,
   StarOutlined,
 } from '@ant-design/icons';
-import { Link } from 'react-router-dom';
 
 import type { FileCategoryItem } from '../../../api/designFiles';
 
@@ -51,10 +53,12 @@ interface CategoryTreeProps {
   summary?: { total: number; standard: number; uncategorized: number; trashed: number } | null;
   /** 是否展示「维护」入口（需 signage.category 权限；无权限时不出现，避免点击后 403） */
   canManageCategory?: boolean;
+  /** 点击「维护」：由父组件打开分类管理弹窗（不再跳转标识分类页） */
+  onManage?: () => void;
 }
 
 const CategoryTree: React.FC<CategoryTreeProps> = ({
-  categories, selection, onSelect, summary, canManageCategory,
+  categories, selection, onSelect, summary, canManageCategory, onManage,
 }) => {
   return (
     <div className="file-category-tree">
@@ -92,11 +96,16 @@ const CategoryTree: React.FC<CategoryTreeProps> = ({
       <div className="file-category-tree__header">
         {/* [调整 2026-10-22] 文件管理页统一显示为「文件分类」（标识模块仍叫「标识分类」） */}
         <span>文件分类</span>
-        {/* [调整 2026-09-17] 分类维护统一在标识分类设置页：此处仅提供跳转入口，无增删改 */}
+        {/* [调整 2026-12-10] 原跳转 /signage-categories 受 signage 开关拦截（会跳回工作台），
+            改为打开本页的分类管理弹窗；接口走 /api/file-categories（挂 file 开关） */}
         {canManageCategory && (
-          <Link to="/signage-categories" className="file-category-tree__manage">
+          <button
+            type="button"
+            className="file-category-tree__manage"
+            onClick={onManage}
+          >
             <SettingOutlined /> 维护
-          </Link>
+          </button>
         )}
       </div>
 
@@ -104,8 +113,8 @@ const CategoryTree: React.FC<CategoryTreeProps> = ({
         <div className="file-category-tree__empty">
           暂无文件分类
           {canManageCategory
-            ? '，请前往「标识设置 → 标识分类」新建'
-            : '，请联系管理员在「标识设置 → 标识分类」中维护'}
+            ? '，点击上方「维护」新建'
+            : '，请联系管理员维护'}
         </div>
       ) : (
         <div className="file-category-list">

@@ -6,7 +6,8 @@
  *
  * [新增 2026-09-17] 需求（参考成熟 DAM 方案的功能结构）：
  *   1) 搜索：文件名 / 标签 / 上传时间 / 引用标识（关键词一并匹配引用该文件的标识编码与名称）
- *   2) 分类：沿用「标识设置 → 标识分类」（左栏只读筛选，**无增删改入口**）
+ *   2) 分类：沿用「标识设置 → 标识分类」（左栏只读筛选；[调整 2026-12-10]
+ *      维护入口改为本页弹窗，避免 signage 功能开关关闭时跳转被拦截）
  *   3) 打标签：按维度（项目 / 类型 / 状态…）多值标签，支持批量打标与移除
  *   4) 文件操作：预览 / 下载 / 删除 / 批量处理（移动分类、打标、标记标准、删除、恢复、彻底删除）
  *   5) 标准设计文件：标记后可在标识编辑页「从标准库选择」中搜索复用（引用共享）
@@ -55,6 +56,7 @@ import SafeImage from '../../components/SafeImage';
 import CategoryTree from './components/CategoryTree';
 import type { CategorySelection } from './components/CategoryTree';
 import TagManagerModal from './components/TagManagerModal';
+import CategoryManagerModal from './components/CategoryManagerModal';
 import FileDetailDrawer from './components/FileDetailDrawer';
 
 const { Text } = Typography;
@@ -94,8 +96,10 @@ const DesignFileManager: React.FC = () => {
   const canDelete = hasPermission(user, PERM_FILE_DELETE);
   // [新增 2026-11-04] 无「查看全部文件」权限时，后端只返回本人上传的与被制度/宣传物料引用的文件
   const canViewAllFiles = hasPermission(user, PERM_FILE_VIEW_ALL);
-  // [新增 2026-09-17] 分类沿用「标识设置 → 标识分类」：本页只读，
-  // 仅对拥有标识分类维护权限的账号展示「维护」跳转入口
+  // [新增 2026-09-17] 分类沿用「标识设置 → 标识分类」：本页只读列表，
+  // 仅对拥有标识分类维护权限的账号展示「维护」入口
+  // [调整 2026-12-10] 该入口改为打开本页分类管理弹窗（不再跳转标识分类页，
+  // 避免 signage 功能开关关闭时被 FeatureRouteGuard 重定向回工作台）
   const canManageCategory = hasPermission(user, PERM_SIGNAGE_CATEGORY);
   // [修复 2026-09-17] 从 App context 获取 message / modal 实例：
   // 静态方法无法消费 ConfigProvider 的动态主题（控制台会给出提示）
@@ -125,6 +129,9 @@ const DesignFileManager: React.FC = () => {
   const [zipping, setZipping] = useState(false);
   const [uploadOpen, setUploadOpen] = useState(false);
   const [tagManagerOpen, setTagManagerOpen] = useState(false);
+  // [新增 2026-12-10] 分类管理弹窗：原「维护」跳 /signage-categories，
+  // 该路由受 signage 功能开关拦截（关闭时会跳回工作台），改为本页弹窗维护
+  const [categoryManagerOpen, setCategoryManagerOpen] = useState(false);
   const [detailFileId, setDetailFileId] = useState<number | null>(null);
 
   // 上传表单
@@ -548,13 +555,14 @@ const DesignFileManager: React.FC = () => {
         {/* 左栏：分类树 */}
         <Col xs={24} lg={6} xl={5}>
           <Card size="small" className="file-category-card">
-            {/* [调整 2026-09-17] 分类栏只读：不再传入分类增删改能力 */}
+            {/* [调整 2026-09-17] 分类栏只读：增删改入口在弹窗内完成（见 CategoryManagerModal） */}
             <CategoryTree
               categories={categories}
               selection={selection}
               onSelect={setSelection}
               summary={summary}
               canManageCategory={canManageCategory}
+              onManage={() => setCategoryManagerOpen(true)}
             />
           </Card>
         </Col>
@@ -775,6 +783,14 @@ const DesignFileManager: React.FC = () => {
         tags={tags}
         canEdit={canEdit}
         onClose={() => setTagManagerOpen(false)}
+        onChanged={() => { fetchTaxonomy(); fetchFiles(); }}
+      />
+
+      {/* [新增 2026-12-10] 分类管理：与「标识设置 → 标识分类」共用同一份数据 */}
+      <CategoryManagerModal
+        open={categoryManagerOpen}
+        categories={categories}
+        onClose={() => setCategoryManagerOpen(false)}
         onChanged={() => { fetchTaxonomy(); fetchFiles(); }}
       />
 

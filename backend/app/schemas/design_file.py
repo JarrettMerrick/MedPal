@@ -33,6 +33,70 @@ def _coerce_single_value(value):
 # 只读列表由 GET /api/file-categories 返回（见 services/file_taxonomy_service.build_category_list），
 # 分类的增删改使用标识分类接口 /api/signage-categories（标识分类设置页）。
 # 原 FileCategoryBase / FileCategoryCreate / FileCategoryUpdate / FileCategoryNode 已移除。
+#
+# [新增 2026-12-10] 文件管理内的分类维护（方案 A）：
+# 单位关闭「标识平面与标识设置」功能开关后，文件管理仍需维护分类。
+# 故在 /api/file-categories 下补充写接口（挂 file 开关，权限仍为 signage.category），
+# 数据源同样是 signage_categories 表，避免出现两套分类。
+# 字段只暴露文件管理需要的部分（名称/编码/描述/颜色/启用状态）：
+# shape 与 inspection_cycle_days 属标识专用，置为默认值，不在文件侧修改。
+
+def _normalize_hex_color(value):
+    """[新增 2026-12-10] 校验并归一化十六进制颜色：空值放行，非空必须为 #RRGGBB。
+
+    与 routers/signage_categories.py 的 _validate_hex_color 保持同一规则，
+    避免两个入口对同一字段给出不同判定。
+    """
+    if value is None or value == "":
+        return value
+    if not isinstance(value, str) or not value.startswith("#"):
+        raise ValueError("颜色必须为十六进制格式（如 #2F9E64）")
+    if len(value) != 7:
+        raise ValueError("颜色必须为 7 位十六进制（#RRGGBB）")
+    try:
+        int(value[1:], 16)
+    except ValueError:
+        raise ValueError("颜色包含非法的十六进制字符")
+    return value.upper()
+
+
+class FileCategoryCreate(BaseModel):
+    """新建文件分类"""
+    name: str = Field(..., max_length=50, description="分类名称")
+    code: str = Field(..., max_length=50, description="分类编码")
+    description: Optional[str] = Field(None, max_length=200, description="描述")
+    color: Optional[str] = Field(None, max_length=20, description="颜色（#RRGGBB，可空）")
+    is_active: bool = Field(True, description="是否启用")
+
+    @field_validator("name", "code", mode="before")
+    @classmethod
+    def _coerce_text(cls, value):
+        """兼容数组入参（与标签一致，防止前端 Select 误传数组）"""
+        return _coerce_single_value(value)
+
+    @field_validator("color")
+    @classmethod
+    def _validate_color(cls, value):
+        return _normalize_hex_color(value)
+
+
+class FileCategoryUpdate(BaseModel):
+    """更新文件分类（字段可选，未传表示不修改）"""
+    name: Optional[str] = Field(None, max_length=50, description="分类名称")
+    code: Optional[str] = Field(None, max_length=50, description="分类编码")
+    description: Optional[str] = Field(None, max_length=200, description="描述")
+    color: Optional[str] = Field(None, max_length=20, description="颜色")
+    is_active: Optional[bool] = Field(None, description="是否启用")
+
+    @field_validator("name", "code", mode="before")
+    @classmethod
+    def _coerce_text(cls, value):
+        return _coerce_single_value(value)
+
+    @field_validator("color")
+    @classmethod
+    def _validate_color(cls, value):
+        return _normalize_hex_color(value)
 
 
 # ==================== 标签（按维度分组） ====================

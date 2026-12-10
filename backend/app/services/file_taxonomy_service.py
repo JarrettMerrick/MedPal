@@ -55,6 +55,100 @@ def get_category_by_name(db: Session, name: str) -> SignageCategory | None:
     return db.query(SignageCategory).filter(SignageCategory.name == keyword).first()
 
 
+# ---------- [新增 2026-12-10] 文件管理内的分类维护（方案 A） ----------
+# 背景：单位关闭「标识平面与标识设置」功能开关后，/api/signage-categories 整体 403，
+# 文件管理的「分类维护」入口随之失效。分类数据本身是两模块共用的
+# signage_categories 表，故在此补充写操作，由 file 开关放行。
+
+def create_category(db: Session, data) -> SignageCategory:
+    """新建分类（数据写入 signage_categories）"""
+    name = (data.name or "").strip()
+    code = (data.code or "").strip()
+    if not name:
+        raise ValueError("分类名称不能为空")
+    if not code:
+        raise ValueError("分类编码不能为空")
+    if db.query(SignageCategory).filter(SignageCategory.name == name).first():
+        raise ValueError("分类名称已存在")
+    if db.query(SignageCategory).filter(SignageCategory.code == code).first():
+        raise ValueError("分类编码已存在")
+    item = SignageCategory(
+        name=name,
+        code=code,
+        description=data.description,
+        color=data.color,
+        is_active=data.is_active,
+    )
+    db.add(item)
+    db.commit()
+    db.refresh(item)
+    return item
+
+
+def update_category(db: Session, category_id: int, data) -> SignageCategory:
+    """更新分类（未传字段保持原值，不触碰标识专用的 shape / 巡检周期）"""
+    item = get_category(db, category_id)
+    if not item:
+        raise ValueError("分类不存在")
+    payload = data.model_dump(exclude_unset=True)
+
+    if "name" in payload:
+        name = (payload["name"] or "").strip()
+        if not name:
+            raise ValueError("分类名称不能为空")
+        duplicated = db.query(SignageCategory).filter(
+            SignageCategory.name == name, SignageCategory.id != category_id,
+        ).first()
+        if duplicated:
+            raise ValueError("分类名称已存在")
+        item.name = name
+    if "code" in payload:
+        code = (payload["code"] or "").strip()
+        if not code:
+            raise ValueError("分类编码不能为空")
+        duplicated = db.query(SignageCategory).filter(
+            SignageCategory.code == code, SignageCategory.id != category_id,
+        ).first()
+        if duplicated:
+            raise ValueError("分类编码已存在")
+        item.code = code
+    for key in ("description", "color", "is_active"):
+        if key in payload:
+            setattr(item, key, payload[key])
+    db.commit()
+    db.refresh(item)
+    return item
+
+
+def delete_category(db: Session, category_id: int) -> dict:
+    """删除分类。
+
+    保护：仍被文件或标识引用时拒绝删除，避免留下无法解释的归属断链。
+    - 文件侧：design_files.category_id
+    - 标识侧：signages.category（按分类名关联，与标识分类删除规则一致）
+    """
+    item = get_category(db, category_id)
+    if not item:
+        raise ValueError("分类不存在")
+
+    file_count = db.query(DesignFile).filter(
+        DesignFile.category_id == category_id,
+        DesignFile.is_deleted == False,  # noqa: E712
+    ).count()
+    if file_count:
+        raise ValueError(f"该分类下仍有 {file_count} 个文件，请先调整这些文件的分类后再删除")
+
+    from app.models.signage import Signage
+    signage_count = db.query(Signage).filter(Signage.category == item.name).count()
+    if signage_count:
+        raise ValueError(f"该分类下仍有 {signage_count} 个标识，请先调整这些标识的分类后再删除")
+
+    info = {"name": item.name, "code": item.code}
+    db.delete(item)
+    db.commit()
+    return info
+
+
 def build_category_list(db: Session) -> list[dict]:
     """分类列表（含每个分类下的文件数），数据源为标识分类。
 
