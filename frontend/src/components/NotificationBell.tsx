@@ -30,6 +30,10 @@ import type { MessageItem } from '../api/messages';
 // [新增 2026-09-15] 未读数改用全局 Provider（与左侧「站内信」菜单红点、站内信页同源）：
 // 三处数字保证一致，且全站只保留一处轮询（轮询/聚焦刷新/退出清零见 MessageUnreadContext）
 import { useMessageUnread } from '../contexts/MessageUnreadContext';
+// [修复 2026-12-10] 铃铛按「站内信」功能开关 + message.view 权限显隐
+import { useAuth } from '../contexts/AuthContext';
+import { useFeatures } from '../contexts/FeaturesContext';
+import { hasPermission, PERM_MESSAGE_VIEW } from '../utils/permissions';
 import { timeAgo as formatTimeAgo } from '../utils/time';
 
 const { Text } = Typography;
@@ -43,6 +47,14 @@ const NotificationBell: React.FC = () => {
   const navigate = useNavigate();
   // 未读数来自 MessageUnreadContext（本组件不再自行轮询）
   const { unread, setUnread } = useMessageUnread();
+  // [修复 2026-12-10] 站内信被单位关闭（或账号无 message.view）时，铃铛整体不渲染：
+  // 此前菜单已按功能开关隐藏，铃铛却仍常驻并可点开，点开后所有接口必然 403。
+  // 等开关数据加载完成再判定，避免用默认值（站内信默认开启）造成首屏闪烁。
+  const { user } = useAuth();
+  const { isEnabled, loading: featuresLoading } = useFeatures();
+  const canUseMessages = hasPermission(user, PERM_MESSAGE_VIEW)
+    && !featuresLoading
+    && isEnabled('messages');
   const [items, setItems] = useState<MessageItem[]>([]);
   const [open, setOpen] = useState(false);
   // [新增 2026-12-09] 加载失败态：原先 catch 里直接 ignore，弹层会把「接口故障」
@@ -64,6 +76,9 @@ const NotificationBell: React.FC = () => {
   useEffect(() => {
     if (open) fetchRecent();
   }, [open]);
+
+  // [修复 2026-12-10] 功能关闭 / 无权限：不渲染铃铛（hooks 已全部执行，可安全提前返回）
+  if (!canUseMessages) return null;
 
   /** 标记单条已读 */
   const handleMarkRead = async (id: number) => {

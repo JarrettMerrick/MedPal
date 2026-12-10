@@ -26,6 +26,7 @@ import React, {
   createContext, useCallback, useContext, useEffect, useRef, useState,
 } from 'react';
 import { useAuth } from './AuthContext';
+import { useFeatures } from './FeaturesContext';
 import {
   hasPermission, PERM_REGULATION_VIEW, PERM_STAFF_APPROVE, PERM_USER_APPROVE,
 } from '../utils/permissions';
@@ -62,6 +63,11 @@ export const useReviewBadge = () => useContext(ReviewBadgeContext);
 
 export const ReviewBadgeProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const { user, isAuthenticated } = useAuth();
+  // [修复 2026-12-10] 制度审核角标同样受「制度牌」功能开关约束：
+  // 关闭后不再轮询制度接口，避免每分钟一次 403（「功能已被管理员关闭」）的无效请求。
+  // 同时要求开关数据已加载完成：FeaturesContext 的初始值是默认口径（制度牌默认开启），
+  // 若不等加载就判定，会在首屏多发一次必然 403 的请求。
+  const { isEnabled, loading: featuresLoading } = useFeatures();
   const [registerCount, setRegisterCount] = useState(0);
   const [changeCount, setChangeCount] = useState(0);
   const [regulationCount, setRegulationCount] = useState(0);
@@ -70,7 +76,10 @@ export const ReviewBadgeProvider: React.FC<{ children: React.ReactNode }> = ({ c
   const canApproveRegister = hasPermission(user, PERM_USER_APPROVE);
   const canApproveChange = hasPermission(user, PERM_STAFF_APPROVE);
   // [新增 2026-11-05] 制度来源人可能没有审核类权限，按「能查看制度」判定
-  const canReviewRegulation = hasPermission(user, PERM_REGULATION_VIEW);
+  // [修复 2026-12-10] 追加功能开关判定：制度牌关闭后与「无权限」同样处理（不请求）
+  const canReviewRegulation = hasPermission(user, PERM_REGULATION_VIEW)
+    && !featuresLoading
+    && isEnabled('regulation');
 
   // 防重入：轮询与窗口聚焦可能同时触发，避免并发请求交错写入造成数字抖动
   const inFlightRef = useRef(false);
@@ -100,6 +109,12 @@ export const ReviewBadgeProvider: React.FC<{ children: React.ReactNode }> = ({ c
       inFlightRef.current = false;
     }
   }, [isAuthenticated, canApproveRegister, canApproveChange, canReviewRegulation]);
+
+  // [修复 2026-12-10] 制度牌开关关闭 / 权限被撤销：立即清零，
+  // 避免菜单与 Tab 角标残留关闭前的数字。
+  useEffect(() => {
+    if (!canReviewRegulation) setRegulationCount(0);
+  }, [canReviewRegulation]);
 
   // 登录态 / 权限变化时：拉取一次；未登录时清零（避免残留上一账号的待办数）
   useEffect(() => {

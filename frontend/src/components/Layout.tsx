@@ -435,6 +435,23 @@ const AppLayout: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   };
 
   /**
+   * [修复 2026-12-10] 「信息审核」菜单的三个 Tab 分属不同能力，不能整体挂 feature：
+   *   - 账号注册审核 = user.approve、信息变更审核 = staff.approve → 与功能开关无关；
+   *   - 制度审核 = regulation.view → 还受「制度牌」功能开关约束。
+   * 因此单独按「至少一个可用维度」判断：制度牌关闭后，仅有 regulation.view 的账号
+   * 不再看到这个入口（否则点进去只会被页面重定向回工作台）。
+   */
+  const canShowReviewMenu = () =>
+    hasPermission(user, PERM_USER_APPROVE)
+    || hasPermission(user, PERM_STAFF_APPROVE)
+    || (features.isEnabled('regulation') && hasPermission(user, PERM_REGULATION_VIEW));
+
+  const canShowItem = (item: { path: string; permission?: NavPermission; feature?: FeatureKey }) =>
+    item.path === '/registration-review'
+      ? canShowReviewMenu()
+      : canShow(item.permission, item.feature);
+
+  /**
    * [新增 2026-09-18] 「标识平面」父菜单的跳转目标。
    *
    * 原先固定跳「标识总览」，但总览已改为独立权限（默认仅科室管理员 / 超管）；
@@ -455,7 +472,7 @@ const AppLayout: React.FC<{ children: React.ReactNode }> = ({ children }) => {
 
   const flatNav = navGroups
     .flatMap((g) => g.items)
-    .filter((item) => canShow(item.permission, item.feature));
+    .filter((item) => canShowItem(item));
 
   // [修复 2026-09-07] 汇总含子菜单的全部菜单项（子项独立鉴权）用于当前路由匹配；
   // 原先仅匹配顶级项，进入标识平面/标识设置的子页面（如 /signages、/campus-management）时
@@ -463,7 +480,7 @@ const AppLayout: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const allNav = [
     ...flatNav,
     ...flatNav.flatMap((item) =>
-      (item.children || []).filter((c) => canShow(c.permission, c.feature))
+      (item.children || []).filter((c) => canShowItem(c))
     ),
   ];
 
@@ -599,7 +616,7 @@ const AppLayout: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   // 子菜单在折叠态的弹出浮层中始终显示文字，只保留文字角标即可，避免出现两个红点
   }>, depth = 0): ItemType[] => {
     return items
-      .filter((item) => canShow(item.permission, item.feature))
+      .filter((item) => canShowItem(item))
       .map((item): ItemType => {
         // 如果有子菜单，递归处理
         if (item.children && item.children.length > 0) {

@@ -16,7 +16,7 @@
  * 支持站内信「去审核」深链：`/registration-review?tab=change&id=<变更ID>`。
  */
 import React, { useEffect, useState } from 'react';
-import { useSearchParams } from 'react-router-dom';
+import { Navigate, useSearchParams } from 'react-router-dom';
 import { App, Button, Card, Input, Modal, Segmented, Space, Table, Tabs, Tag, Typography, theme } from 'antd';
 import type { ColumnsType } from 'antd/es/table';
 import { CheckOutlined, CloseOutlined } from '@ant-design/icons';
@@ -30,6 +30,8 @@ import { getErrorMessage } from '../../utils/format';
 // [统一时间口径] 时间展示一律走 utils/time
 import { formatDateTimeStandard } from '../../utils/time';
 import { useAuth } from '../../contexts/AuthContext';
+// [修复 2026-12-10] 制度审核 Tab 需与「制度牌」功能开关联动
+import { useFeatures } from '../../contexts/FeaturesContext';
 import { hasPermission, PERM_REGULATION_VIEW, PERM_STAFF_APPROVE, PERM_USER_APPROVE } from '../../utils/permissions';
 import PageContainer from '../../components/PageContainer';
 import PageHeader from '../../components/PageHeader';
@@ -298,10 +300,17 @@ const RegistrationReview: React.FC = () => {
   const [searchParams, setSearchParams] = useSearchParams();
   // [新增 2026-09-15] 各类待审数量（与左侧「信息审核」菜单同源，红底白字展示）
   const { registerCount, changeCount, regulationCount } = useReviewBadge();
+  // [修复 2026-12-10] 制度审核 Tab 需与「制度牌」功能开关联动，且等开关数据加载完成再判定
+  const { isEnabled, loading: featuresLoading } = useFeatures();
   const canRegister = hasPermission(user, PERM_USER_APPROVE);
   const canChange = hasPermission(user, PERM_STAFF_APPROVE);
   // [新增 2026-11-05] 制度审核：任何能查看制度的账号都可能是制度来源人
-  const canRegulation = hasPermission(user, PERM_REGULATION_VIEW);
+  // [修复 2026-12-10] 同时受「制度牌」功能开关约束：开关关闭后该 Tab 一并隐藏。
+  // 此前只看权限，关闭制度牌后 Tab 仍然出现，点击/挂载即请求已被 403 的制度接口
+  // （表现为「「制度牌」功能已被管理员关闭」+ 一个请求号）。
+  const canRegulation = hasPermission(user, PERM_REGULATION_VIEW)
+    && !featuresLoading
+    && isEnabled('regulation');
   const focusId = Number(searchParams.get('id')) || undefined;
 
   const requestedTab = searchParams.get('tab');
@@ -371,6 +380,13 @@ const RegistrationReview: React.FC = () => {
         }
       : null,
   ].filter(Boolean) as { key: string; label: React.ReactNode; children: React.ReactNode }[];
+
+  // [修复 2026-12-10] 一个可用 Tab 都没有（如仅有 regulation.view 且制度牌已被关闭）：
+  // 直接回工作台，而不是停在没有任何内容的空白审核页。
+  // 开关仍在加载时不判定，避免「制度审核是唯一可用 Tab」的账号被误弹走。
+  if (!featuresLoading && items.length === 0) {
+    return <Navigate to="/dashboard" replace />;
+  }
 
   return (
     <PageContainer>

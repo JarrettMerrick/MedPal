@@ -35,7 +35,7 @@
 - **宣传物料**：医院标准宣传素材集中管理（宣传视频 / 折页 / 手册 / Logo / PPT / 医院照片等）；全员可查看与下载，品牌部员工与超管可新增/修改/删除；支持标记「过期物料」（图片自动加水印、仅品牌部与超管可下载无水印原图）
 - **系统公告**：工作台公告栏展示最近一次公告；登录后自动弹出**最新一条未读公告**，需展示满 5 秒且滚动到底部才可点「我已阅读」；支持「下次不再显示」（内容更新后重新提示）；全员可查阅历史公告（未读加粗）；超级管理员可发布/修改/删除，编辑不改变发布时间、不触发提醒
 - **单位级功能开关**：站内信、标识平面与标识设置、制度牌、文件管理、协作需求、系统公告、宣传物料七个模块可按单位一键启停（标识平面与标识设置 / 协作需求 / 文件管理 / 系统公告 / 宣传物料默认关闭，站内信 / 制度牌默认开启），关闭后菜单隐藏且接口返回 403，历史数据保留
-- **通知中心**：16 个业务事件、6 个分组，支持按事件配置启停、标题/正文模板与收件人范围（角色 / 科室 / 权限 / 自定义规则），全站站内信 + 顶部消息铃铛
+- **通知中心**：54 个业务事件、13 个分组，支持按事件配置启停、标题/正文模板与收件人范围（角色 / 科室 / 权限 / 自定义规则），全站站内信 + 顶部消息铃铛
 - **制度与数据管理**：制度版本管控与历史快照留存、Excel 批量导入导出、图片打包下载、多条件导出（状态/类型/紧急度/日期区间）
 - **注册与账号审核**：自助注册可开关 + IP 限流风控，超管可审全部、科室管理员仅可审管辖科室的申请；新建账号初始口令由「账号设置」模板生成
 - **智能运维能力**：启动自动建表 / 自动补列、数据库自愈、每日自动备份、孤儿文件与过期数据清理、日志自动轮转、磁盘与库大小监控告警、每月 VACUUM
@@ -111,7 +111,10 @@ MedPal/
 │       ├── services/         # 53 个业务服务
 │       ├── models/           # 31 个数据模型
 │       ├── schemas/          # 20 个请求/响应模型模块
-│       └── utils/            # 时间、Token、文本清洗等工具
+│       ├── utils.py          # 时间、Token、文本清洗等工具
+│       ├── workday.py        # 工作日 / 节假日推算
+│       ├── constants.py      # 全局常量
+│       └── version.py        # 构建版本戳（/api/health 的 buildStamp 来源）
 └── frontend/
     ├── vite.config.ts        # 构建分包配置（开发态 /api 代理到 http://localhost:5000）
     ├── dist/                 # 构建产物（镜像内由后端在 / 下托管，无需 Nginx）
@@ -119,7 +122,7 @@ MedPal/
         ├── App.tsx           # 路由与页面级权限守卫
         ├── components/       # 28 个通用组件（布局、公告弹窗、富文本、图片处理…）
         ├── contexts/         # 认证 / 品牌 / 功能开关 / 未读 / 布局上下文
-        ├── pages/            # 58 个页面
+        ├── pages/            # 59 个页面与页面级子组件
         ├── api/              # 29 个接口封装模块
         └── utils/            # 权限常量、格式化等工具
 ```
@@ -144,7 +147,7 @@ docker compose up -d --build
 # 4) 访问
 #    http://服务器IP:443
 #    健康检查：http://服务器IP:443/api/health
-#    返回包含 buildStamp（如 1.6.0:12091552），可直接确认实际运行的构建版本
+#    返回包含 buildStamp（如 1.6.2:12101453），可直接确认实际运行的构建版本
 #    服务器 需在安全组放行 443/TCP
 ```
 
@@ -170,9 +173,9 @@ docker compose up -d --build
 ```bash
 # 后端
 pip install -r requirements.txt
-cp .env.example .env            # 修改 SECRET_KEY=随机值
+cp .env.example .env            # 修改 SECRET_KEY=随机值；本地调试把 ENVIRONMENT 改为 development
 cd backend
-python run.py                   # http://localhost:5000 ，接口文档 /api/docs
+python run.py                   # http://localhost:5000 ，接口文档 /docs（仅 development 可访问）
 
 # 前端（另开终端）
 cd frontend
@@ -181,6 +184,7 @@ npm run dev                     # http://localhost:5173 ，/api 自动代理到 
 ```
 
 - 前端开发态代理目标在 `frontend/vite.config.ts` 中配置（默认 `http://localhost:5000`）；
+- 接口文档（`/docs`、`/redoc`）**只在 `ENVIRONMENT=development` 时注册**，生产模式下访问返回 404；
 - 源码运行时数据目录为项目根 `data/`，删除该目录即可得到全新环境；
 - 生产构建：`cd frontend && npm run build`，产物在 `frontend/dist`，由后端同源托管。
 
@@ -199,12 +203,20 @@ npm run dev                     # http://localhost:5173 ，/api 自动代理到 
 | `DATABASE_URL` | 空 | 留空则使用 `${DATA_ROOT}/medical.db` |
 | `SQLITE_WAL_ENABLED` | `true` | Linux 生产建议开启；Windows/macOS 挂载目录需设为 `false` |
 | `CORS_ORIGINS` | `http://localhost:3000` | 允许的跨域来源，逗号分隔；单容器同源部署无需调整（`.env.example` 另给出 `http://localhost:5173` 供本地前端开发） |
+| `TRUSTED_PROXY_COUNT` | `0` | 可信反向代理层数。`0` = 直连部署，**忽略** `X-Forwarded-For` / `X-Real-IP`，按 TCP 源地址记录限流与审计；`N` = 前面有 N 层可信代理，取 `X-Forwarded-For` 右起第 N 跳。有反代却保持 0 会把全站请求记成代理 IP，直连却误配 >0 则可被伪造请求头绕过限流 |
 | `DEMO_LOGIN_ENABLED` | `true` | 登录页「测试账号快捷登录」开关；**仅在 `ENVIRONMENT` 不为 `production` 时生效**，生产环境恒不可用（`.env.example` 保守设为 `false`） |
+| `INIT_ADMIN_PASSWORD` | 空 | 首次部署时超级管理员初始口令；留空则随机生成 16 位强口令写入 `data/initial_admin_password.txt`（0600）。显式设置需 8 位以上且含大小写字母与数字 |
+| `DEFAULT_PASSWORD` | `MedPal@2026` | 仅兼容历史配置：新建账号口令现由「系统设置 → 账号设置」的模板生成，通常无需设置 |
 | `ACCESS_TOKEN_EXPIRE_MINUTES` | `15` | 访问令牌有效期 |
 | `REFRESH_TOKEN_EXPIRE_MINUTES` | `60` | 刷新令牌有效期 |
 | `REMEMBER_ME_REFRESH_TOKEN_EXPIRE_DAYS` | `3` | 「记住我」刷新令牌有效期 |
 | `UPLOAD_MAX_SIZE_MB` | `20` | 单文件上传大小上限 |
 | `UPLOAD_ALLOWED_TYPES` | `image/jpeg,png,gif,webp` | 允许上传的文件类型 |
+| `PROMO_UPLOAD_MAX_SIZE_MB` | `500` | 宣传物料（视频 / PPT / 手册等）单文件上限，不影响照片类 20MB 限制 |
+| `TASK_DESIGN_FILE_MAX_SIZE_MB` | `300` | 协作需求「设计文件」单文件上限；其余附件仍按 `UPLOAD_MAX_SIZE_MB` |
+| `PROMO_DOWNLOAD_MAX_MB_S` | `5` | 宣传物料下载限速（MB/s，约 40Mbps；`0` 表示不限速） |
+| `FFMPEG_PATH` | 空 | 视频首帧提取用 ffmpeg 路径；留空则用 `imageio-ffmpeg` 自带二进制或系统 PATH |
+| `LIBREOFFICE_PATH` | 空 | PPT/PPTX 首页真渲染用 LibreOffice 路径；留空自动探测，未装则回退 python-pptx 近似渲染 |
 | `BACKUP_ENABLED` | `true` | 是否启用每日自动备份 |
 | `BACKUP_MAX_COUNT` | `7` | 备份保留数量（每日 1 份 = 最近 7 天） |
 | `LOG_LEVEL` | `INFO` | DEBUG / INFO / WARNING / ERROR |
@@ -298,7 +310,7 @@ npm run dev                     # http://localhost:5173 ，/api 自动代理到 
 | 内网构建很慢 / 拉取依赖失败 | 按 `Dockerfile` 注释切换 pip、npm 国内镜像源后重新构建 |
 | 登录后没有弹出公告 | 说明最新公告已读、已勾选「下次不再显示」且内容未更新；可在「系统公告」查看历史 |
 | 菜单看不见 | 先看「功能开关」是否开启（单位级），再看「角色权限配置」是否授予对应权限（角色级） |
-| 前面加了反向代理 / 域名 | 必须透传 `X-Real-IP`、`X-Forwarded-For`：登录限流与操作审计按客户端 IP 记录，缺失该头会把所有请求记为代理 IP |
+| 前面加了反向代理 / 域名 | 必须在 `.env` 设置 `TRUSTED_PROXY_COUNT=N`（N = 代理层数，如单层 Nginx 填 `1`）并让代理透传 `X-Forwarded-For`；只透传请求头而不设该变量（默认 `0`）时，系统会忽略转发头、把所有请求记为代理 IP 或代理本身的地址 |
 
 ---
 

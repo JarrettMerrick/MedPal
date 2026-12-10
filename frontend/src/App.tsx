@@ -2,7 +2,7 @@
 // Licensed under the MIT License. See LICENSE file for details.
 
 import React, { Suspense, lazy } from 'react';
-import { BrowserRouter, Routes, Route } from 'react-router-dom';
+import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
 import { Spin } from 'antd';
 import { AuthProvider } from './contexts/AuthContext';
 import { BrandingProvider } from './contexts/BrandingContext';
@@ -197,6 +197,11 @@ const App: React.FC = () => {
                       用户可切换到其它页面继续工作，而不是整站白屏（RCT-09） */}
                   <ErrorBoundary>
                   <Routes>
+                    {/* [修复 2026-12-10] 根路径 "/" 显式重定向到工作台：
+                        此前没有 "/" 路由，已登录（含刷新令牌自动恢复会话）时打开站点根
+                        地址会直接命中下方通配 "*" 的 404 页。未登录时仍由
+                        ProtectedRoute 先行拦截并跳转 /login。 */}
+                    <Route path="/" element={<Navigate to="/dashboard" replace />} />
                     <Route path="/dashboard" element={<Dashboard />} />
                     {/* [新增 2026-09-11] 站内信（系统通知 + 群发/私发统一收件箱） */}
                     <Route

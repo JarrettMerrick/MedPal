@@ -59,15 +59,18 @@ export const MessageUnreadProvider: React.FC<{ children: React.ReactNode }> = ({
   // 原实现只判断 message.view，导致功能关闭期间仍按 30s 轮询 + 聚焦刷新 + 登录首拉，
   // 每次都稳定产生一条 403 —— 既发无效请求，又让日志被 403 淹没，
   // 与本文件上方「无权限必然 403，不做无效调用」的设计目标相悖。
-  const { isEnabled } = useFeatures();
+  const { isEnabled, loading: featuresLoading } = useFeatures();
   const [unread, setUnread] = useState(0);
 
   // 权限判定：与菜单显隐、铃铛展示使用同一口径，保证「能看到才去拉」——
   // 角色权限（message.view）与单位级功能开关（messages）两者都通过才请求。
   // [新增 2026-09-17] 待审核账号（自助注册）后端仅放行本人资料接口，
   // 站内信必然 403，这里直接跳过轮询，避免无效请求与控制台噪音。
+  // [修复 2026-12-10] 追加「开关数据已加载完成」条件：FeaturesContext 的初始值取自
+  // 默认口径（站内信默认开启），若不等加载完成就判定，首屏会稳定多发一次 403。
   const canViewMessages = hasPermission(user, PERM_MESSAGE_VIEW)
     && !isPendingReview
+    && !featuresLoading
     && isEnabled('messages');
 
   // 防重入：轮询与窗口聚焦可能同时触发，避免并发请求交错写入造成数字抖动
