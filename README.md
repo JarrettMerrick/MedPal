@@ -7,7 +7,7 @@
 
 基于 **Python FastAPI + React + SQLite** 的轻量化医护信息管理系统：内置完整 RBAC 权限体系（**71 个权限点、15 个权限分类**）、三级变更审核、标识台账与平面打点、设计任务排期、设计文件库、系统公告、单位级功能开关、通知中心与自动运维能力，开箱即用、无需复杂数据库迁移。
 
-> 🐳 **部署方式**：以 **Docker 单容器**交付（前端构建产物由后端同源托管），一条 `docker compose up -d --build` 即可完成安装与升级，服务器无需安装 Python、Node.js 或任何数据库。
+> 🐳 **部署方式**：应用以 **Docker 单容器**交付（前端构建产物由后端同源托管），`docker compose up -d --build` 即可完成应用安装与升级，服务器无需安装 Python、Node.js 或任何数据库；对外 **443** 由宿主机 nginx 终止 TLS 并反向代理到容器（配置见「🔒 HTTPS 与反向代理（443）」），因此服务器只需额外具备 nginx 与证书。
 
 ---
 
@@ -145,11 +145,14 @@ sudo chown -R 1000:1000 data
 docker compose up -d --build
 
 # 4) 访问
-#    http://服务器IP:443
-#    健康检查：http://服务器IP:443/api/health
+#    https://服务器IP 或 https://域名（对外 443，由宿主机 nginx 终止 TLS 后反代到容器，
+#                                      见下方「🔒 HTTPS 与反向代理（443）」）
+#    健康检查：https://服务器IP/api/health
 #    返回包含 buildStamp（如 1.6.2:12101453），可直接确认实际运行的构建版本
-#    服务器 需在安全组放行 443/TCP
+#    服务器安全组需放行 443/TCP
 ```
+
+- **端口分工**：`docker compose` 只启动应用容器并绑到 `127.0.0.1:15000`；公网 **443** 入口由宿主机 nginx 提供（TLS 终止 + 反向代理），容器不直接占用 443；
 
 - 首次启动自动建表、初始化角色权限并创建超级管理员（约 10~30 秒，可 `docker compose logs -f` 观察）；
 - **超级管理员初始口令**：启动时随机生成，写入 `data/initial_admin_password.txt`（权限 0600），
@@ -163,6 +166,60 @@ docker compose up -d --build
 - **升级与回滚**：升级直接 `docker compose up -d --build`，启动时自动补表结构与权限点；
   回滚前先 `docker compose down`，再用改动前的镜像挂载同一份 `./data` 启动，
   需要回退数据时从 `data/backups/` 恢复（每次恢复前系统会自动生成 `prerestore` 回滚点）。
+
+---
+
+## 🔒 HTTPS 与反向代理（443）
+
+对外入口固定为 **443**，TLS 由**宿主机 nginx** 终止，容器只提供明文 HTTP：
+
+```text
+浏览器 --https/443--> nginx --http--> 127.0.0.1:15000 --> 容器 medpal:5000
+```
+
+nginx 配置示例（`/etc/nginx/conf.d/medpal.conf`）：
+
+```nginx
+server {
+    listen 443 ssl;
+    http2 on;
+    server_name medpal.example.com;          # 换成实际域名
+
+    ssl_certificate     /etc/nginx/ssl/medpal.pem;
+    ssl_certificate_key /etc/nginx/ssl/medpal.key;
+    ssl_protocols       TLSv1.2 TLSv1.3;
+
+    # 需 ≥ 宣传物料 500MB / 协作需求设计文件 300MB，否则大文件上传被 nginx 413
+    client_max_body_size 600m;
+
+    location / {
+        proxy_pass http://127.0.0.1:15000;
+        proxy_http_version 1.1;
+        proxy_set_header Host              $host;
+        proxy_set_header X-Real-IP         $remote_addr;
+        proxy_set_header X-Forwarded-For   $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;   # 缺此行后端不会下发 HSTS
+        proxy_read_timeout  300s;
+        proxy_send_timeout  300s;
+        proxy_request_buffering off;                  # 大文件分片上传不落 nginx 临时盘
+    }
+}
+
+# 80 跳 443（可选，但建议）
+server {
+    listen 80;
+    server_name medpal.example.com;
+    return 301 https://$host$request_uri;
+}
+```
+
+配套要求：
+
+- `.env` 设置 `TRUSTED_PROXY_COUNT=1`（单层 nginx）。保持默认 `0` 时后端会**忽略** `X-Forwarded-For`，登录限流与操作审计将全部记成 `127.0.0.1`；
+- nginx 必须透传 `X-Forwarded-For` 与 `X-Forwarded-Proto`：前者用于识别真实客户端 IP，后者决定是否下发 HSTS；
+- 安全组只放行 **443/TCP**；容器端口 15000 仅绑 `127.0.0.1`，不需要也不应放行；
+- 证书可用云厂商免费证书 / Let's Encrypt，续期后 `nginx -s reload` 即可，无需重启容器；
+- 容器内仍只跑 HTTP（5000），因此**不要**把宿主机 443 直接映射到容器 5000，否则 `https://` 会 TLS 握手失败。
 
 ---
 
@@ -302,7 +359,7 @@ npm run dev                     # http://localhost:5173 ，/api 自动代理到 
 | --- | --- |
 | 容器启动后立即退出 | 多为 `SECRET_KEY` 未设置或仍为示例值（应用会拒绝启动），执行 `docker compose logs --tail=50` 查看具体原因 |
 | 页面打不开 / 502 | 先确认容器状态 `docker compose ps`，再访问 `/api/health` 判断是服务未起还是网络/代理问题 |
-| 端口被占用 | 修改 `docker-compose.yml` 中 `443:5000` 的左侧端口后 `docker compose up -d` |
+| 端口被占用 | 对外 443 由宿主机 nginx 占用：改 nginx 的 `listen` 端口即可；容器侧端口冲突则修改 `docker-compose.yml` 中 `127.0.0.1:15000:5000` 的左侧端口 |
 | 数据会不会随容器删除而丢失 | 不会。数据库、上传、备份、日志都在挂载的 `data/` 目录中，仅需避免误删该目录 |
 | Windows 下报 disk I/O error | 共享目录挂载不支持 WAL，在 `.env` 中设置 `SQLITE_WAL_ENABLED=false` 并重启容器 |
 | 忘记密码 | 超级管理员在「用户管理」后台重置 |

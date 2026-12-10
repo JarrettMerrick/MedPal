@@ -10,7 +10,7 @@ from sqlalchemy import func
 from app.models.signage import Signage, SignageInspection, SignageRepair
 from app.models.signage_settings import SignageCategory, Supplier
 # [修复 2026-09-08] 预警"今天"统一为北京日期：原 date.today() 取服务器本地时区，
-# 部署在 UTC 时区（如Docker 默认）时到期/超期判定会偏移一天
+# 部署在 UTC 时区（如 Docker 默认）时到期/超期判定会偏移一天
 from app.utils import beijing_today, to_beijing_date, utc_now, to_iso_utc
 
 logger = logging.getLogger("hospital")

@@ -405,8 +405,10 @@ class SecurityHeadersMiddleware:
     对 /api/data-io 的导出下载与 /uploads 的 FileResponse 有额外开销与已知兼容问题，
     与本项目 RequestLogMiddleware 的实现风格保持一致。
 
-    HSTS 只在「实际为 HTTPS」时下发 —— 当前生产是 443 明文 HTTP，
-    无条件加 HSTS 会让浏览器在 max-age 内强制升级 https，把用户挡在门外。
+    HSTS 只在「实际为 HTTPS」时下发（含反向代理透传的 `X-Forwarded-Proto: https`）
+    —— 容器自身只跑 HTTP，对外 443 由宿主机 nginx 终止 TLS 并透传该头；
+    若代理未透传，则视为 HTTP 不下发 HSTS，避免浏览器在 max-age 内被强制升级
+    https 而打不开站点。
     """
 
     def __init__(self, app: ASGIApp):

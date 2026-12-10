@@ -116,7 +116,7 @@ def to_beijing_str(dt: Optional[datetime], fmt: str = "%Y-%m-%d %H:%M:%S") -> st
 def get_client_ip(request) -> Optional[str]:
     """从请求中获取真实客户端 IP。
 
-    [改进 2026-09-09] 统一 IP 获取逻辑，兼容反向代理（如Nginx）。
+    [改进 2026-09-09] 统一 IP 获取逻辑，兼容反向代理（如 Nginx）。
 
     [安全修复 2026-11-30] 原实现**无条件**采信 X-Forwarded-For 最左侧地址，而当前
     部署形态没有反向代理，该请求头完全由客户端自填。登录/注册限流按 IP 分桶
