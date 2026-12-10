@@ -434,10 +434,13 @@
 }
 
 /* 开关：轨道凹陷，滑块凸起 */
+/* [修复 2026-12-10] 未选中轨道原为 var(--neu-bg)（与页面底同色），
+   内嵌白字（「已关闭」等）压在同色底上几乎不可见；
+   改用 --switch-off-bg（中灰），与参考稿的深灰轨道一致。 */
 [data-ui-style='neu'] .ant-switch {
   border: none;
   box-shadow: var(--neu-inset-xs);
-  background: var(--neu-bg);
+  background: var(--switch-off-bg);
 }
 [data-ui-style='neu'] .ant-switch .ant-switch-handle::before {
   box-shadow: var(--neu-raised-xs);

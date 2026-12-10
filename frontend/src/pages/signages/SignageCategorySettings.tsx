@@ -189,7 +189,10 @@ const SignageCategorySettings: React.FC = () => {
     {
       title: '操作',
       key: 'actions',
-      width: 120,
+      // [调整 2026-12-10] 120 → 164：实测「编辑 / 删除」两个带图标按钮各 61px，
+      // 加 8px 间距与单元格内边距（拟物 24px / 经典 32px）共需 154~162px，
+      // 原 120px 会让按钮压出单元格并溢出卡片右边界。
+      width: 164,
       render: (_: unknown, record: SignageCategory) => (
         <Space size="small">
           <Button

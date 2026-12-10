@@ -985,9 +985,16 @@
 }
 
 /* [调整 2026-09-17] 分类沿用标识分类后为**只读列表**（原树形节点与增删改按钮样式已移除） */
+/* [调整 2026-12-10] 「维护」由 <Link> 改为 <button>（改为打开分类管理弹窗），
+   补最小重置样式，避免出现浏览器默认按钮的边框与背景 */
 .file-category-tree__manage {
   font-size: 12px;
   color: var(--accent);
+  background: none;
+  border: 0;
+  padding: 0;
+  font-family: inherit;
+  cursor: pointer;
 }
 .file-category-tree__manage .anticon {
   margin-right: 2px;
@@ -1339,5 +1346,46 @@
   text-decoration: underline dotted;
   text-underline-offset: 2px;
   cursor: pointer;
+}
+
+/* ==================== 开关：未选中轨道与禁用态可读性（[修复 2026-12-10]） ====================
+ * 问题：antd 开关的未选中轨道取 `colorTextQuaternary`（浅灰 #bfbfbf 量级），
+ *   而开关内嵌文字（checkedChildren / unCheckedChildren）恒为白色。
+ *   浅色主题下白字压浅灰底，对比度约 1.8:1 —— 「已关闭」这类文字几乎不可见。
+ * 处理：未选中轨道统一改用 `--switch-off-bg`（浅色 #6b7280，白字 4.83:1 AA；
+ *   深色 #39434b），选中态仍由品牌强调色表达，语义不变。
+ * 覆盖范围：本规则不区分 ui-style，经典 / 拟物与浅 / 深四种组合一并生效；
+ *   全站所有带内嵌文字的开关（已开启/已关闭、启用/禁用、是/否、开启/关闭）同受益。
+ * 说明：antd 运行时注入的规则被 `:where()` 包裹（零优先级），这里用 `!important`
+ *   确保不受注入顺序影响；拟物层只负责凹陷阴影，不再改背景色。
+ */
+.ant-switch:not(.ant-switch-checked) {
+  background: var(--switch-off-bg, #6b7280) !important;
+}
+
+/* 禁用态：antd 默认对整体施加 opacity（约 0.4），轨道与文字被一起向页底褪色，
+ *   灰轨白字的对比度会掉到 1.7:1 左右，等于又变得看不清。
+ *   改为保留颜色、仅弱化滑块，禁用语义由 cursor: not-allowed 承担。 */
+.ant-switch.ant-switch-disabled {
+  opacity: 1 !important;
+  cursor: not-allowed;
+}
+.ant-switch.ant-switch-disabled .ant-switch-handle::before {
+  opacity: 0.72;
+}
+
+/* ==================== 表格操作列：内容超宽时换行，避免溢出（[新增 2026-12-10]） ====================
+ * 现象：表格为 table-layout: fixed，列宽是「建议值」；当单元格内容（如
+ *   「编辑 / 删除」两个带图标按钮）宽于列宽时，按钮不会被裁剪，而是直接
+ *   压出单元格、甚至越过卡片右边界（操作列通常是最后一列，视觉上就是
+ *   「按钮跑出表格」）。
+ * 处理：单元格内的按钮组允许换行并限制在单元格内 —— 正常宽度下不换行，
+ *   只有在窄屏或内容变多时才折成两行，永不横向溢出。
+ * 说明：`Space` 默认 flex-wrap: nowrap，这里放开；仅作用于表格单元格，
+ *   不影响表单、页头等其它位置的 Space。
+ */
+.ant-table-cell .ant-space {
+  flex-wrap: wrap;
+  max-width: 100%;
 }
 

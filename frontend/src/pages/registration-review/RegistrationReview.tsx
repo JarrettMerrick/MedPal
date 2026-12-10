@@ -199,7 +199,8 @@ const RegistrationTable: React.FC = () => {
     },
     {
       // [调整 2026-10-20] 取消 fixed:'right'（表格已无横向滚动，固定列只会遮挡内容）
-      title: '操作', key: 'action', width: 140,
+      // [调整 2026-12-10] 140 → 164：「通过 / 驳回」两个带图标按钮实测需 154~162px
+      title: '操作', key: 'action', width: 164,
       render: (_, record) =>
         record.status === 'pending' ? (
           <Space size={4}>

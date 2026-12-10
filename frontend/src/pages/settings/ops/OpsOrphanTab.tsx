@@ -476,7 +476,9 @@ const OpsOrphanTab: React.FC = () => {
     {
       title: '操作',
       key: 'action',
-      width: 110,
+      // [调整 2026-12-10] 110 → 164：「取消忽略 / 下载」实测约 135px 内容，
+      // 加内边距需 159px，原 110px 会溢出。
+      width: 164,
       align: 'right',
       render: (_: unknown, row) => (
         <Button size="small" icon={<FileSearchOutlined />} onClick={() => openBatch(row.id)}>

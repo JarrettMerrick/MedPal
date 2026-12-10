@@ -159,7 +159,8 @@ const RegulationReview: React.FC = () => {
         ),
     },
     {
-      title: '操作', key: 'action', width: 150,
+      // [调整 2026-12-10] 150 → 164：「通过 / 驳回」两个带图标按钮实测需 154~162px
+      title: '操作', key: 'action', width: 164,
       render: (_, record) =>
         (record.review_status || 'pending') === 'pending' ? (
           <Space size={4}>

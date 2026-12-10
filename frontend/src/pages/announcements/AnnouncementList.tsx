@@ -162,7 +162,9 @@ const AnnouncementList: React.FC = () => {
     {
       title: '操作',
       key: 'action',
-      width: isSuperAdmin ? 170 : 90,
+      // [调整 2026-12-10] 超管 170 → 190：该行有「查看 / 编辑」两个带图标按钮
+      // 加一个纯图标删除按钮，实测约 158px 内容，加内边距需 182px。
+      width: isSuperAdmin ? 190 : 90,
       render: (_: unknown, row: AnnouncementItem) => (
         <Space size={2}>
           <Tooltip title="查看公告">

@@ -225,7 +225,9 @@ const OpsScheduleTab: React.FC = () => {
     {
       title: '操作',
       key: 'action',
-      width: 190,
+      // [调整 2026-12-10] 190 → 232：三个带图标按钮（修改 / 恢复默认 / 刷新）
+      // 实测 61×3 + 16px 间距 + 内边距 ≈ 215~231px，原 190px 会溢出。
+      width: 232,
       align: 'right',
       render: (_: unknown, row) => (
         <Space size={4}>

@@ -287,7 +287,8 @@ const PlanSettings: React.FC = () => {
     {
       title: '操作',
       key: 'actions',
-      width: 120,
+      // [调整 2026-12-10] 120 → 164：同款「编辑 / 删除」带图标按钮，实测需 154~162px
+      width: 164,
       render: (_: unknown, r: FloorPlan) => (
         <Space size="small">
           <Button type="link" size="small" icon={<EditOutlined />} onClick={() => openEdit(r)}>编辑</Button>

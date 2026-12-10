@@ -274,7 +274,8 @@ const StaffChangeReview: React.FC<{ focusId?: number }> = ({ focusId }) => {
     },
     {
       // [调整 2026-10-20] 取消 fixed:'right'，表格不再横向滚动
-      title: '操作', key: 'action', width: 150,
+      // [调整 2026-12-10] 150 → 164：「追认 / 驳回」两个带图标按钮实测需 154~162px
+      title: '操作', key: 'action', width: 164,
       render: (_, r) =>
         r.status === 'pending' && r.can_review ? (
           <Space>

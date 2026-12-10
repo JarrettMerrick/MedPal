@@ -159,7 +159,8 @@ const OpsOverviewTab: React.FC = () => {
     {
       title: '操作',
       key: 'action',
-      width: 120,
+      // [调整 2026-12-10] 120 → 164：「立即执行 / 刷新」两个带图标按钮实测需 154~162px
+      width: 164,
       align: 'right',
       render: (_: unknown, row) => (
         <Button

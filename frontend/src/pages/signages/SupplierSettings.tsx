@@ -143,7 +143,9 @@ const SupplierSettings: React.FC = () => {
     {
       title: '操作',
       key: 'actions',
-      width: 100,
+      // [调整 2026-12-10] 100 → 164：与标识分类设置页同款「编辑 / 删除」带图标按钮，
+      // 实测需 154~162px，原 100px 必然溢出（详见 SignageCategorySettings 列宽说明）。
+      width: 164,
       render: (_: unknown, record: Supplier) => (
         <Space size="small">
           <Button
