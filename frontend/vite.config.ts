@@ -41,6 +41,10 @@ export default defineConfig({
     host: '0.0.0.0',
     allowedHosts: true,
     port: 5173,
+    // [修复 2026-12-10] 端口被占用时直接报错退出，而不是静默 +1 换端口：
+    // 否则本地会悄悄跑在 5174/5176 上，前端代理、书签与后端 CORS 白名单都按 5173 配置，
+    // 排查时容易误以为是配置或缓存问题（实际是上一次 dev server 的 node 子进程没退出）。
+    strictPort: true,
     proxy: {
       '/api': {
         target: 'http://localhost:5000',
