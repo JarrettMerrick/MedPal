@@ -1,15 +1,5 @@
-// Copyright (c) 2026 Jarrett Merrick Zhang (zjm20@vip.qq.com)
-// Licensed under the MIT License. See LICENSE file for details.
 
-/**
- * 标签管理弹窗：按维度（项目 / 类型 / 状态…）组织标签的增删改。
- *
- * [新增 2026-09-17] 需求：允许为文件添加、修改、移除标签，便于多维度归集。
- * 交互：左侧按「维度」分组展示标签与使用计数；支持新建维度、改标签名/维度/颜色；
- * 删除标签会解除其与文件的关联（不影响文件本身）。
- */
 import React, { useMemo, useState } from 'react';
-// [修复 2026-09-17] 移除静态 message：改用 App.useApp() 实例（静态方法无法消费动态主题）
 import {
   App, Button, Form, Input, Modal, Popconfirm, Select, Space, Tag, Typography,
 } from 'antd';
@@ -17,12 +7,10 @@ import { DeleteOutlined, EditOutlined, PlusOutlined } from '@ant-design/icons';
 
 import { createFileTag, deleteFileTag, updateFileTag } from '../../../api/designFiles';
 import type { FileTag } from '../../../api/designFiles';
-// [新增 2026-11-03] 统一错误文案（含请求号），收敛 catch 处的 any（TS-01）
 import { getErrorMessage } from '../../../api/client';
 
 const { Text } = Typography;
 
-/** 常用维度建议（仍允许自由输入，保持灵活性） */
 const GROUP_SUGGESTIONS = ['项目', '类型', '状态', '适用科室', '整理状态'];
 
 interface TagManagerModalProps {
@@ -36,7 +24,6 @@ interface TagManagerModalProps {
 const TagManagerModal: React.FC<TagManagerModalProps> = ({
   open, tags, canEdit, onClose, onChanged,
 }) => {
-  // [修复 2026-09-17] 从 App context 获取 message：与全局主题、国际化保持一致
   const { message } = App.useApp();
   const [editing, setEditing] = useState<FileTag | null>(null);
   const [modalOpen, setModalOpen] = useState(false);
@@ -53,9 +40,6 @@ const TagManagerModal: React.FC<TagManagerModalProps> = ({
     return Array.from(map.entries());
   }, [tags]);
 
-  // [修复 2026-09-17] 维度字段使用 Select mode="tags"：组件值必须是**数组**。
-  // 约定：表单内 group_name 存数组（交互用），提交时归一化为字符串（与后端一致）；
-  // 回显时把后端字符串包装成数组，否则编辑已有标签时维度会显示为空。
   const openCreate = () => {
     setEditing(null);
     form.resetFields();
@@ -73,8 +57,6 @@ const TagManagerModal: React.FC<TagManagerModalProps> = ({
     try {
       const values = await form.validateFields();
       setSaving(true);
-      // [修复 2026-09-17] 归一化后再提交：mode="tags" 的 Select 返回数组（["项目"]），
-      // 而后端 name / group_name 均为字符串，直接提交会导致 422（请求参数校验失败）
       const groupValues = Array.isArray(values.group_name) ? values.group_name : [values.group_name];
       const payload = {
         name: String(values.name ?? '').trim(),
@@ -91,10 +73,7 @@ const TagManagerModal: React.FC<TagManagerModalProps> = ({
       setModalOpen(false);
       onChanged();
     } catch (error) {
-      // 表单自身校验失败，已有行内提示，不再叠加 toast
       if (typeof error === 'object' && error !== null && 'errorFields' in error) return;
-      // [调整 2026-11-03] 删除本地 422 解析：client.ts 的响应拦截器已把数组 detail
-      // 归一化为字符串，这里统一走 getErrorMessage（TS-01 收敛 any，并附请求号）
       message.error(getErrorMessage(error));
     } finally {
       setSaving(false);
@@ -120,7 +99,7 @@ const TagManagerModal: React.FC<TagManagerModalProps> = ({
       width={680}
       destroyOnHidden
     >
-      {/* [调整 2026-12-11] 工具行改用全局 .filters 节奏；说明文字可收缩换行，按钮保持首行右侧 */}
+      { }
       <div className="filters" style={{ justifyContent: 'space-between' }}>
         <Text type="secondary" style={{ flex: '1 1 0', minWidth: 0 }}>
           标签按维度分组（如 项目 / 类型 / 状态），同一维度内名称唯一；可按维度多选筛选文件。

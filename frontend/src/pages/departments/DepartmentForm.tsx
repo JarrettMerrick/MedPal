@@ -1,11 +1,4 @@
-// Copyright (c) 2026 Jarrett Merrick Zhang (zjm20@vip.qq.com)
-// Licensed under the MIT License. See LICENSE file for details.
 
-/**
- * 科室新增/编辑表单（支持特色技术+设备动态区块 + 图片管理）。
- * [改进] 手写 Tailwind form → Ant Design Card/Input/Select/Button/Modal.confirm
- * 业务逻辑完整保留：分片上传、待上传暂存、sort_order 对齐、isRestricted 限制
- */
 
 import React, { useEffect, useRef, useState, useCallback } from 'react';
 import { useNavigate, useParams, useLocation } from 'react-router-dom';
@@ -19,7 +12,6 @@ import PageContainer from '../../components/PageContainer';
 import PageHeader from '../../components/PageHeader';
 import { uploadApi } from '../../api/client';
 import type { DepartmentSpecialty, SpecialtyImage, DepartmentEquipment, EquipmentImage } from '../../types/department';
-// [修复 2026-09-02] P4: 导入统一错误处理函数
 import { getErrorMessage } from '../../utils/format';
 
 const { TextArea } = Input;
@@ -36,7 +28,6 @@ const CATEGORY_OPTIONS = [
   { value: '行政科室', label: '行政科室（行政人员管理使用）' },
 ];
 
-// [修复 2026-09-01] 新增工种选项，用于配置混合科室允许的工种
 const WORK_TYPE_OPTIONS = [
   { value: 'doctor', label: '医生' },
   { value: 'nurse', label: '护士' },
@@ -44,7 +35,6 @@ const WORK_TYPE_OPTIONS = [
   { value: 'admin', label: '行政' },
 ];
 
-// [修复 2026-09-02] P2: 提取高频内联 style 为常量，避免每次渲染创建新对象
 const STYLES = {
   formItem: { marginBottom: 16 } as React.CSSProperties,
   label: { fontSize: 12, display: 'block' as const, marginBottom: 4 } as React.CSSProperties,
@@ -52,7 +42,6 @@ const STYLES = {
   sectionTitle: { marginBottom: 12, paddingTop: 16, borderTop: '1px solid var(--line-softer)' } as React.CSSProperties,
   emptyText: { display: 'block' as const, textAlign: 'center' as const, padding: '16px 0' } as React.CSSProperties,
   cardItem: { marginBottom: 12, background: 'var(--bg-page)', position: 'relative' as const } as React.CSSProperties,
-  // [修复 2026-09-05] 补充缺失的 cardContent 样式（TS2339）：用于卡片内单个字段行（名称/简介等）
   cardContent: { marginBottom: 12 } as React.CSSProperties,
   gridImages: { display: 'grid' as const, gridTemplateColumns: 'repeat(auto-fill, minmax(180px, 1fr))', gap: 12 } as React.CSSProperties,
   image: { width: '100%', height: 250, objectFit: 'contain' as const } as React.CSSProperties,
@@ -69,12 +58,10 @@ const DepartmentForm: React.FC = () => {
   const { message, modal } = App.useApp();
   const { token } = useToken();
 
-  // [改进] 获取来源页面URL，用于返回按钮恢复原始状态
   const returnTo = (location.state as { returnTo?: string } | null)?.returnTo;
 
   const [name, setName] = useState('');
   const [category, setCategory] = useState('临床专科');
-  // [修复 2026-09-01] 新增 allowedWorkTypes 状态，支持混合科室配置
   const [allowedWorkTypes, setAllowedWorkTypes] = useState<string[]>([]);
   const [description, setDescription] = useState('');
   const [groupPhoto, setGroupPhoto] = useState('');
@@ -89,7 +76,6 @@ const DepartmentForm: React.FC = () => {
   const { user } = useAuth();
   const isRestricted = isEdit && user?.department_scope === 'managed';
   const pendingUrlsRef = useRef<Set<string>>(new Set());
-  // [修复] 记录已保存图片备注的"上次持久化值"，onBlur 时比对避免无变化也发请求
   const savedCaptionRef = useRef<Record<number, string>>({});
 
   const trackPendingUrl = useCallback((url: string) => { pendingUrlsRef.current.add(url); }, []);
@@ -102,7 +88,6 @@ const DepartmentForm: React.FC = () => {
       getDepartment(Number(id)).then((data) => {
         setName(data.name); setCategory(data.category || '临床专科');
         setDescription(data.description || ''); setGroupPhoto(data.group_photo || '');
-        // [修复 2026-09-01] 加载 allowed_work_types 字段，解析为数组
         setAllowedWorkTypes(data.allowed_work_types ? data.allowed_work_types.split(',').map(s => s.trim()) : []);
         setSpecialties((data.specialties || []).map((s, i) => ({ ...s, _key: i })));
         setEquipments((data.equipments || []).map((e, i) => ({ ...e, _key: i })));
@@ -118,9 +103,6 @@ const DepartmentForm: React.FC = () => {
   const removeEquipment = (idx: number) => { equipments[idx]._pendingImages?.forEach(p => untrackPendingUrl(p.preview)); setEquipments(equipments.filter((_, i) => i !== idx)); };
   const updateEquipment = (idx: number, field: keyof DepartmentEquipment, value: string | number) => { const u = [...equipments]; Object.assign(u[idx], { [field]: value }); setEquipments(u); };
 
-  // [修复] 已保存的特色技术图片备注：onChange 实时更新本地 state（保证输入框响应），
-  // onBlur 时调用后端 API 持久化。原代码 onChange 只有一句注释、什么都没做，
-  // 导致已保存图片备注无法二次修改。
   const updateSavedSpecImageCaption = (idx: number, img: SpecialtyImage, value: string) => {
     const u = [...specialties]; const imgs = u[idx].images;
     if (imgs) { const i = imgs.findIndex(im => im.id === img.id); if (i >= 0) imgs[i].caption = value; }
@@ -129,7 +111,7 @@ const DepartmentForm: React.FC = () => {
   const saveSpecImageCaption = async (img: SpecialtyImage) => {
     if (!id || !img.id || !img.specialty_id) return;
     const newCaption = img.caption || '';
-    if (savedCaptionRef.current[img.id] === newCaption) return; // 无变化不请求
+    if (savedCaptionRef.current[img.id] === newCaption) return; 
     try {
       await updateSpecialtyImageCaption(Number(id), img.specialty_id, img.id, newCaption);
       savedCaptionRef.current[img.id] = newCaption;
@@ -139,7 +121,6 @@ const DepartmentForm: React.FC = () => {
     }
   };
 
-  // [修复] 已保存的设备图片备注：同上逻辑
   const updateSavedEquipImageCaption = (idx: number, img: EquipmentImage, value: string) => {
     const u = [...equipments]; const imgs = u[idx].images;
     if (imgs) { const i = imgs.findIndex(im => im.id === img.id); if (i >= 0) imgs[i].caption = value; }
@@ -158,7 +139,6 @@ const DepartmentForm: React.FC = () => {
     }
   };
 
-  // 上传特色技术图片（分片上传保留）
   const handleImageUpload = async (specIdx: number, specId: number | undefined) => {
     const input = fileInputRefs.current[specIdx]; const file = input?.files?.[0]; if (!file) return; setError(null);
     if (id && specId) {
@@ -188,7 +168,6 @@ const DepartmentForm: React.FC = () => {
   const handleDeletePendingImage = (specIdx: number, pIdx: number) => { const u = [...specialties]; const p = u[specIdx]._pendingImages || []; untrackPendingUrl(p[pIdx].preview); u[specIdx]._pendingImages = p.filter((_, i) => i !== pIdx); setSpecialties(u); };
   const updatePendingImageCaption = (specIdx: number, pIdx: number, caption: string) => { const u = [...specialties]; (u[specIdx]._pendingImages || [])[pIdx].caption = caption; setSpecialties(u); };
 
-  // 上传设备图片（分片上传保留）
   const handleEquipmentImageUpload = async (equipIdx: number, equipId: number | undefined) => {
     const input = equipFileInputRefs.current[equipIdx]; const file = input?.files?.[0]; if (!file) return; setError(null);
     if (id && equipId) {
@@ -223,7 +202,6 @@ const DepartmentForm: React.FC = () => {
     try {
       const validSpecialties = specialties.filter(s => s.name.trim());
       const validEquipments = equipments.filter(e => e.name.trim());
-      // [修复 2026-09-01] 提交时将 allowedWorkTypes 数组转换为逗号分隔字符串
       const allowedWorkTypesStr = allowedWorkTypes.length > 0 ? allowedWorkTypes.join(',') : null;
       const payload: Record<string, unknown> = {
         name: name.trim(), category, description: description.trim(), group_photo: groupPhoto.trim() || null,
@@ -234,19 +212,18 @@ const DepartmentForm: React.FC = () => {
       let result;
       if (isEdit) result = await updateDepartment(Number(id), payload as Parameters<typeof updateDepartment>[1]);
       else result = await createDepartment(payload as Parameters<typeof createDepartment>[0]);
-      // 上传暂存图片
       if (result?.specialties) {
         const sorted = [...result.specialties].sort((a, b) => (a.sort_order ?? 0) - (b.sort_order ?? 0));
         for (let i = 0; i < validSpecialties.length; i++) {
           const pending = validSpecialties[i]._pendingImages;
-          if (pending) { const spec = sorted[i]; if (spec?.id != null) { for (const p of pending) { try { await uploadSpecialtyImage(result.id, spec.id, p.file, p.caption); } catch { /* ignore */ } } } }
+          if (pending) { const spec = sorted[i]; if (spec?.id != null) { for (const p of pending) { try { await uploadSpecialtyImage(result.id, spec.id, p.file, p.caption); } catch {  } } } }
         }
       }
       if (result?.equipments) {
         const sorted = [...result.equipments].sort((a, b) => (a.sort_order ?? 0) - (b.sort_order ?? 0));
         for (let i = 0; i < validEquipments.length; i++) {
           const pending = validEquipments[i]._pendingImages;
-          if (pending) { const equip = sorted[i]; if (equip?.id != null) { for (const p of pending) { try { await uploadEquipmentImage(result.id, equip.id, p.file, p.caption); } catch { /* ignore */ } } } }
+          if (pending) { const equip = sorted[i]; if (equip?.id != null) { for (const p of pending) { try { await uploadEquipmentImage(result.id, equip.id, p.file, p.caption); } catch {  } } } }
         }
       }
       pendingUrlsRef.current.forEach(u => URL.revokeObjectURL(u)); pendingUrlsRef.current.clear();
@@ -255,9 +232,6 @@ const DepartmentForm: React.FC = () => {
     finally { setLoading(false); }
   };
 
-  // ========== 渲染 ==========
-  // [修复] renderImageGrid 增加 onCaptionChange（实时更新本地 state）与
-  // onCaptionSave（onBlur 持久化到后端），修复已保存图片备注无法二次修改的问题。
   const renderImageGrid = <T extends SpecialtyImage | EquipmentImage>(
     images: T[],
     onDelete: (img: T) => void,
@@ -292,7 +266,7 @@ const DepartmentForm: React.FC = () => {
       />
 
       <Card>
-        {/* 基本信息 */}
+        { }
         <Title level={5} style={STYLES.formItem}>基本信息</Title>
         <div style={STYLES.formItem}>
           <Text type="secondary" style={STYLES.label}>
@@ -306,7 +280,7 @@ const DepartmentForm: React.FC = () => {
           </Text>
           <Select value={category} onChange={setCategory} disabled={isRestricted} options={CATEGORY_OPTIONS} style={{ width: '100%' }} />
         </div>
-        {/* [修复 2026-09-01] 新增允许的工种配置，支持混合科室 */}
+        { }
         <div style={STYLES.formItem}>
           <Text type="secondary" style={STYLES.label}>
             允许的工种（可选）
@@ -326,7 +300,7 @@ const DepartmentForm: React.FC = () => {
           <TextArea value={description} onChange={e => setDescription(e.target.value)} rows={4} placeholder="请输入科室介绍" />
         </div>
 
-        {/* 科室合照 */}
+        { }
         <div style={STYLES.formItem}>
           <Text type="secondary" style={STYLES.label}>科室合照</Text>
           {groupPhoto && (
@@ -349,7 +323,7 @@ const DepartmentForm: React.FC = () => {
           </label>
         </div>
 
-        {/* 特色技术 */}
+        { }
         <Title level={5} style={{ ...STYLES.sectionTitle, marginTop: 24 }}>科室特色技术</Title>
         {specialties.length === 0 && <Text type="secondary" style={STYLES.emptyText}>暂无特色技术</Text>}
         {specialties.map((spec, idx) => {
@@ -366,7 +340,7 @@ const DepartmentForm: React.FC = () => {
                 <Text type="secondary" style={{ fontSize: 12 }}>详细简介</Text>
                 <TextArea value={spec.detail} onChange={e => updateSpecialty(idx, 'detail', e.target.value)} rows={2} placeholder="请输入详细简介" style={STYLES.input} />
               </div>
-              {/* 图片区 */}
+              { }
               <div style={{ borderTop: '1px solid var(--line-soft)', paddingTop: 12 }}>
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
                   <Text style={{ fontSize: token.fontSizeSM, color: token.colorTextSecondary }}>技术图片（{totalImages}/6）{!specId && pending.length > 0 && <Text type="warning" style={{ fontSize: token.fontSizeSM }}>（保存后自动上传）</Text>}</Text>
@@ -395,7 +369,7 @@ const DepartmentForm: React.FC = () => {
         })}
         <Button block type="dashed" icon={<PlusOutlined />} onClick={addSpecialty} style={STYLES.addButton}>添加特色技术</Button>
 
-        {/* 特色设备 */}
+        { }
         <Title level={5} style={{ ...STYLES.sectionTitle, marginTop: 32 }}>科室特色设备</Title>
         {equipments.length === 0 && <Text type="secondary" style={STYLES.emptyText}>暂无特色设备</Text>}
         {equipments.map((equip, idx) => {
@@ -420,7 +394,7 @@ const DepartmentForm: React.FC = () => {
                 <Text type="secondary" style={{ fontSize: 12 }}>设备特点</Text>
                 <TextArea value={equip.features} onChange={e => updateEquipment(idx, 'features', e.target.value)} rows={2} placeholder="请输入设备特点" style={{ marginTop: 4 }} />
               </div>
-              {/* 图片区 */}
+              { }
               <div style={{ borderTop: '1px solid var(--line-soft)', paddingTop: 12 }}>
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
                   <Text style={{ fontSize: token.fontSizeSM, color: token.colorTextSecondary }}>设备图片（{totalImages}/6）{!equipId && pending.length > 0 && <Text type="warning" style={{ fontSize: token.fontSizeSM }}>（保存后自动上传）</Text>}</Text>

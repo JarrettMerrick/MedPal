@@ -1,5 +1,3 @@
-// Copyright (c) 2026 Jarrett Merrick Zhang (zjm20@vip.qq.com)
-// Licensed under the MIT License. See LICENSE file for details.
 
 import api from './client';
 import type { RoleListResponse, PermissionCategory, RoleOption, AccountPermissionReport } from '../types/role';
@@ -25,6 +23,5 @@ export const updateRole = (id: number, data: { display_name?: string; descriptio
 export const deleteRole = (id: number) =>
   api.delete(`/roles/${id}`).then((r) => r.data);
 
-/** 账号权限现状盘点（只读）：角色治理前后的基线快照 */
 export const getAccountPermissionReport = () =>
   api.get<AccountPermissionReport>('/roles/account-permission-report').then((r) => r.data);

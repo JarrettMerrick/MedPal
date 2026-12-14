@@ -1,5 +1,3 @@
-// Copyright (c) 2026 Jarrett Merrick Zhang (zjm20@vip.qq.com)
-// Licensed under the MIT License. See LICENSE file for details.
 
 import api from './client';
 import type { StaffCardListResponse } from '../types/staff-card';
@@ -15,7 +13,6 @@ export const getCards = (params: {
 export const getCard = (cardId: number) =>
   api.get(`/cards/${cardId}`).then((r) => r.data);
 
-// [修复 2026-09-03] 移除手动设置的 Content-Type，让 axios 自动设置带 boundary 的 multipart/form-data
 export const uploadCard = (file: File, entityType: string, entityId: string) => {
   const formData = new FormData();
   formData.append('file', file);

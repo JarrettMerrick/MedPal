@@ -1,10 +1,4 @@
-// Copyright (c) 2026 Jarrett Merrick Zhang (zjm20@vip.qq.com)
-// Licensed under the MIT License. See LICENSE file for details.
 
-/**
- * 角色 × 权限点 只读矩阵
- * [新增 2026-11-02] 让管理员一眼看出权限空洞与角色职责重叠
- */
 
 import React, { useEffect, useMemo, useState } from 'react';
 import { Modal, Table, Tag, Typography, Spin, Alert, Space } from 'antd';
@@ -21,7 +15,6 @@ interface Props {
 interface MatrixRow {
   key: string;
   category: string;
-  /** antd 表格的合并行数：写在行数据上（0 表示被上一行合并） */
   rowSpan: number;
   permission: Permission;
   holders: Record<number, boolean>;
@@ -70,7 +63,6 @@ const PermissionMatrixModal: React.FC<Props> = ({ open, onClose }) => {
     });
   }, [categories, roles]);
 
-  /** 没有任何角色持有的权限点（授权空洞） */
   const orphanPerms = useMemo(
     () => rows.filter(r => !Object.values(r.holders).some(Boolean)).map(r => r.permission.name),
     [rows],

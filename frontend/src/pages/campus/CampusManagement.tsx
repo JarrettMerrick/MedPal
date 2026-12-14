@@ -1,26 +1,6 @@
-// Copyright (c) 2026 Jarrett Merrick Zhang (zjm20@vip.qq.com)
-// Licensed under the MIT License. See LICENSE file for details.
 
-/**
- * 院区-楼栋-楼层-区域管理页。
- *
- * [重构 2026-09-17] 布局由「三列 + 右列上下堆叠楼层/区域」改为**四栏级联**（Miller Columns）：
- * - 院区 / 楼栋 / 楼层 / 区域四栏**等宽等高、结构完全对称**：
- *   Row 使用 align="stretch" + 卡片 height:100%（顶边/底边对齐），
- *   标题行、父级提示行、搜索行高度固定（列表起点对齐），
- *   列表区 min-height 一致且超出滚动（列表高度对齐）；
- * - 每栏顶部提供搜索框（数据已全量载入，前端即时过滤），依次选择上级即刷新下一栏；
- * - 列表项改为紧凑行：名称 + 次要信息 + 「已禁用」标记，编辑/删除在悬停时出现
- *   （触屏设备无 hover，操作按钮常显，避免无法编辑）；
- * - 院区列表项**不再展示地址与楼栋数**（按需求精简），地址仍在编辑弹窗中维护；
- * - 空状态区分「未选择上级」与「暂无数据」，避免四栏出现无意义空白。
- *
- * 响应式：≥1200px 四栏并排 / 768–1199px 两栏 / <768px 单栏（antd 栅格自动降级）。
- * 业务逻辑（增删改查、校验、错误提示、级联重置）与原实现保持一致。
- */
 
 import React, { useEffect, useMemo, useState } from 'react';
-// [修复 2026-09-17] 移除静态 message：改用 App.useApp() 实例（静态方法无法消费动态主题）
 import {
   App, Button, Col, Form, Input, Modal, Popconfirm, Row,
   Select, Spin, Switch, Tooltip, Typography,
@@ -34,32 +14,24 @@ import { campusApi } from '../../api/campus';
 import type { Area, Building, Campus, Floor } from '../../types/campus';
 import PageContainer from '../../components/PageContainer';
 import PageHeader from '../../components/PageHeader';
-// [新增 2026-09-17] 楼层号规范：地上 F1/F2…、地下 B1/B2…
 import { floorLabel, normalizeFloorNumber, FLOOR_NUMBER_HINT } from '../../utils/floor';
 
 const { Text } = Typography;
 const { Option } = Select;
 
-/** 区域类型中文名（列表项次要信息用） */
 const AREA_TYPE_TEXT: Record<string, string> = {
   east: '东区',
   west: '西区',
   merged: '合并区域',
 };
 
-/* ------------------------------------------------------------------ */
-/* 级联栏骨架（四栏共用，保证结构对称与等高）                            */
-/* ------------------------------------------------------------------ */
 
 interface CascadeColumnProps {
   icon: React.ReactNode;
   title: string;
-  /** 当前展示条数 / 总数（搜索中显示 "n / 总数"） */
   shown: number;
   total: number;
-  /** 已选上级名称；为空表示尚未选择 */
   parentName?: string;
-  /** 未选择上级时的引导文案 */
   parentHint: string;
   addLabel: string;
   onAdd: () => void;
@@ -70,7 +42,6 @@ interface CascadeColumnProps {
   emptyWhenNoParent: string;
   emptyWhenNoData: string;
   hasItems: boolean;
-  /** 本栏正在加载：分栏 loading，只让受影响的栏出现加载态 */
   loading?: boolean;
   children: React.ReactNode;
 }
@@ -80,9 +51,8 @@ const CascadeColumn: React.FC<CascadeColumnProps> = ({
   keyword, onKeywordChange, searchPlaceholder, emptyWhenNoParent, emptyWhenNoData,
   hasItems, loading = false, children,
 }) => (
-  // [调整 2026-12-11] Card → panel：四栏容器改用设计系统统一的「白底 + 发丝线」面板表面
   <section className="panel campus-cascade__panel">
-    {/* 栏头：图标 + 名称 + 计数 + 新增（高度固定，四栏对齐） */}
+    { }
     <div className="campus-cascade__head">
       <span className="campus-cascade__icon">{icon}</span>
       <span className="campus-cascade__title">{title}</span>
@@ -103,12 +73,12 @@ const CascadeColumn: React.FC<CascadeColumnProps> = ({
       </span>
     </div>
 
-    {/* 父级提示行（高度固定） */}
+    { }
     <div className="campus-cascade__parent">
       {parentName ? (
         <>
           <ApartmentOutlined style={{ flexShrink: 0, marginTop: 2 }} />
-          {/* [改造 2026-09-19] 移除内联 ellipsis：父级名称需完整展示，超长时随容器自然换行 */}
+          { }
           <span>{parentName}</span>
         </>
       ) : (
@@ -116,7 +86,7 @@ const CascadeColumn: React.FC<CascadeColumnProps> = ({
       )}
     </div>
 
-    {/* 搜索行（高度固定） */}
+    { }
     <div className="campus-cascade__search">
       <Input
         size="small"
@@ -128,10 +98,9 @@ const CascadeColumn: React.FC<CascadeColumnProps> = ({
       />
     </div>
 
-    {/* 列表区（等高 + 滚动） */}
+    { }
     <div className="campus-cascade__list">
       {loading ? (
-        // [新增 2026-11-03] 加载态优先：此时尚未拿到数据，不能先显示"暂无数据"
         <div className="campus-cascade__loading">
           <Spin size="small" />
           <span>加载中…</span>
@@ -148,15 +117,10 @@ const CascadeColumn: React.FC<CascadeColumnProps> = ({
   </section>
 );
 
-/* ------------------------------------------------------------------ */
-/* 列表项（四栏共用）                                                   */
-/* ------------------------------------------------------------------ */
 
 interface CascadeItemProps {
   title: string;
-  /** 次要信息：代号 / 编号 / 计数 / 类型 */
   meta?: React.ReactNode;
-  /** 已禁用（is_active=false）：弱化文字并展示标记 */
   inactive?: boolean;
   selected?: boolean;
   onSelect: () => void;
@@ -175,7 +139,6 @@ const CascadeItem: React.FC<CascadeItemProps> = ({
     aria-pressed={selected}
     onClick={onSelect}
     onKeyDown={(e) => {
-      // 键盘可达：Enter / 空格 等同于点击选择
       if (e.key === 'Enter' || e.key === ' ') {
         e.preventDefault();
         onSelect();
@@ -213,12 +176,8 @@ const CascadeItem: React.FC<CascadeItemProps> = ({
   </div>
 );
 
-/* ------------------------------------------------------------------ */
-/* 页面                                                                */
-/* ------------------------------------------------------------------ */
 
 const CampusManagement: React.FC = () => {
-  // [修复 2026-09-17] 从 App context 获取 message：与全局主题、国际化保持一致
   const { message } = App.useApp();
   const [campuses, setCampuses] = useState<Campus[]>([]);
   const [buildings, setBuildings] = useState<Building[]>([]);
@@ -229,20 +188,16 @@ const CampusManagement: React.FC = () => {
   const [selectedBuilding, setSelectedBuilding] = useState<Building | null>(null);
   const [selectedFloor, setSelectedFloor] = useState<Floor | null>(null);
 
-  // [重构] 分栏 loading：切换上级时只有受影响的栏显示加载态，避免四栏一起闪烁
   const [loadingCampus, setLoadingCampus] = useState(false);
-  // [调整 2026-11-03] 分栏 loading 恢复渲染：切换上级时只让受影响的栏显示加载态
   const [loadingBuilding, setLoadingBuilding] = useState(false);
   const [loadingFloor, setLoadingFloor] = useState(false);
   const [loadingArea, setLoadingArea] = useState(false);
 
-  // [重构] 分栏搜索：数据已全量载入，前端过滤即时响应（无需请求后端）
   const [kwCampus, setKwCampus] = useState('');
   const [kwBuilding, setKwBuilding] = useState('');
   const [kwFloor, setKwFloor] = useState('');
   const [kwArea, setKwArea] = useState('');
 
-  // 模态框状态
   const [campusModalVisible, setCampusModalVisible] = useState(false);
   const [buildingModalVisible, setBuildingModalVisible] = useState(false);
   const [floorModalVisible, setFloorModalVisible] = useState(false);
@@ -254,7 +209,6 @@ const CampusManagement: React.FC = () => {
   const [floorForm] = Form.useForm();
   const [areaForm] = Form.useForm();
 
-  /* ---------------- 数据加载 ---------------- */
 
   const loadCampuses = async () => {
     try {
@@ -335,7 +289,6 @@ const CampusManagement: React.FC = () => {
     }
   }, [selectedFloor]);
 
-  /** 页头刷新：同时刷新当前已展开的各层级 */
   const handleRefreshAll = () => {
     loadCampuses();
     if (selectedCampus) loadBuildings(selectedCampus.id);
@@ -343,12 +296,10 @@ const CampusManagement: React.FC = () => {
     if (selectedFloor) loadAreas(selectedFloor.id);
   };
 
-  /* ---------------- 前端过滤 ---------------- */
 
   const filteredCampuses = useMemo(() => {
     const kw = kwCampus.trim().toLowerCase();
     if (!kw) return campuses;
-    // [重构] 院区搜索匹配名称与代号；不再展示地址，故不参与匹配
     return campuses.filter(
       (c) => c.name.toLowerCase().includes(kw) || (c.code || '').toLowerCase().includes(kw),
     );
@@ -368,7 +319,6 @@ const CampusManagement: React.FC = () => {
     return floors.filter(
       (f) =>
         (f.floor_name || '').toLowerCase().includes(kw) ||
-        // [调整 2026-09-17] 楼层号为字母编号，支持搜 f3 / b1
         (f.floor_number || '').toLowerCase().includes(kw),
     );
   }, [floors, kwFloor]);
@@ -381,7 +331,6 @@ const CampusManagement: React.FC = () => {
     );
   }, [areas, kwArea]);
 
-  /* ---------------- 选择层级 ---------------- */
 
   const handleSelectCampus = (record: Campus) => {
     setSelectedCampus(record);
@@ -404,7 +353,6 @@ const CampusManagement: React.FC = () => {
     setKwArea('');
   };
 
-  /* ---------------- 院区增删改 ---------------- */
 
   const handleCreateCampus = () => {
     setEditingItem(null);
@@ -449,7 +397,6 @@ const CampusManagement: React.FC = () => {
     }
   };
 
-  /* ---------------- 楼栋增删改 ---------------- */
 
   const handleCreateBuilding = () => {
     setEditingItem(null);
@@ -501,7 +448,6 @@ const CampusManagement: React.FC = () => {
     }
   };
 
-  /* ---------------- 楼层增删改 ---------------- */
 
   const handleCreateFloor = () => {
     setEditingItem(null);
@@ -537,8 +483,6 @@ const CampusManagement: React.FC = () => {
   const handleFloorSubmit = async () => {
     try {
       const values = await floorForm.validateFields();
-      // [新增 2026-09-17] 提交前统一规范化楼层号（兼容旧写法：3 → F3、-1 → B1、f03 → F3），
-      // 避免用户未触发失焦直接提交时写入非规范值
       if (values.floor_number) {
         const normalized = normalizeFloorNumber(values.floor_number);
         if (normalized) values.floor_number = normalized;
@@ -559,7 +503,6 @@ const CampusManagement: React.FC = () => {
     }
   };
 
-  /* ---------------- 区域增删改 ---------------- */
 
   const handleCreateArea = () => {
     setEditingItem(null);
@@ -608,7 +551,6 @@ const CampusManagement: React.FC = () => {
     }
   };
 
-  /* ---------------- 渲染 ---------------- */
 
   return (
     <PageContainer>
@@ -621,9 +563,9 @@ const CampusManagement: React.FC = () => {
         }
       />
 
-      {/* 四栏级联：align="stretch" 保证四栏等宽等高（齐平） */}
+      { }
       <Row gutter={[16, 16]} align="stretch">
-        {/* ① 院区 */}
+        { }
         <Col xs={24} md={12} xl={6}>
           <CascadeColumn
             icon={<HomeOutlined />}
@@ -645,7 +587,6 @@ const CampusManagement: React.FC = () => {
               <CascadeItem
                 key={c.id}
                 title={c.name}
-                // [调整 2026-09-17] 按需求精简：院区项不再展示地址与楼栋数
                 meta={c.code ? `代号 ${c.code}` : '未设置代号'}
                 inactive={!c.is_active}
                 selected={selectedCampus?.id === c.id}
@@ -658,7 +599,7 @@ const CampusManagement: React.FC = () => {
           </CascadeColumn>
         </Col>
 
-        {/* ② 楼栋 */}
+        { }
         <Col xs={24} md={12} xl={6}>
           <CascadeColumn
             icon={<ApartmentOutlined />}
@@ -694,7 +635,7 @@ const CampusManagement: React.FC = () => {
           </CascadeColumn>
         </Col>
 
-        {/* ③ 楼层 */}
+        { }
         <Col xs={24} md={12} xl={6}>
           <CascadeColumn
             icon={<AppstoreOutlined />}
@@ -717,7 +658,6 @@ const CampusManagement: React.FC = () => {
             {filteredFloors.map((f) => (
               <CascadeItem
                 key={f.id}
-                // [调整 2026-09-17] 标题优先楼层名称，副信息展示楼层号（F3 / B1）
                 title={f.floor_name || f.floor_number}
                 meta={f.floor_name
                   ? `${f.floor_number} · ${f.area_count} 个区域`
@@ -733,7 +673,7 @@ const CampusManagement: React.FC = () => {
           </CascadeColumn>
         </Col>
 
-        {/* ④ 区域 */}
+        { }
         <Col xs={24} md={12} xl={6}>
           <CascadeColumn
             icon={<BorderOutlined />}
@@ -769,7 +709,7 @@ const CampusManagement: React.FC = () => {
         </Col>
       </Row>
 
-      {/* ---------------- 院区编辑 ---------------- */}
+      { }
       <Modal
         title={editingItem ? '编辑院区' : '新增院区'}
         open={campusModalVisible}
@@ -800,7 +740,7 @@ const CampusManagement: React.FC = () => {
         </Form>
       </Modal>
 
-      {/* ---------------- 楼栋编辑 ---------------- */}
+      { }
       <Modal
         title={editingItem ? '编辑楼栋' : '新增楼栋'}
         open={buildingModalVisible}
@@ -835,7 +775,7 @@ const CampusManagement: React.FC = () => {
         </Form>
       </Modal>
 
-      {/* ---------------- 楼层编辑 ---------------- */}
+      { }
       <Modal
         title={editingItem ? '编辑楼层' : '新增楼层'}
         open={floorModalVisible}
@@ -853,10 +793,8 @@ const CampusManagement: React.FC = () => {
             rules={[
               { required: true, message: '请输入楼层号' },
               {
-                // [新增 2026-09-17] 支持字母编号：地上 F1/F2…、地下 B1/B2…；
-                // 同时兼容旧习惯写法（3 → F3、-1 → B1），失焦与提交时自动规范化
                 validator: (_, value) => {
-                  if (!value) return Promise.resolve(); // 空值由 required 规则提示
+                  if (!value) return Promise.resolve(); 
                   return normalizeFloorNumber(value)
                     ? Promise.resolve()
                     : Promise.reject(new Error(FLOOR_NUMBER_HINT));
@@ -870,7 +808,6 @@ const CampusManagement: React.FC = () => {
               maxLength={5}
               allowClear
               onBlur={(e) => {
-                // 失焦自动补全格式：f3 → F3、3 → F3、-1 → B1
                 const normalized = normalizeFloorNumber(e.target.value);
                 if (normalized) floorForm.setFieldsValue({ floor_number: normalized });
               }}
@@ -888,7 +825,7 @@ const CampusManagement: React.FC = () => {
         </Form>
       </Modal>
 
-      {/* ---------------- 区域编辑 ---------------- */}
+      { }
       <Modal
         title={editingItem ? '编辑区域' : '新增区域'}
         open={areaModalVisible}

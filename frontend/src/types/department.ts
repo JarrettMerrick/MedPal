@@ -1,5 +1,3 @@
-// Copyright (c) 2026 Jarrett Merrick Zhang (zjm20@vip.qq.com)
-// Licensed under the MIT License. See LICENSE file for details.
 
 export interface DepartmentSpecialty {
   id?: number;
@@ -41,7 +39,6 @@ export interface Department {
   category: string;
   description: string;
   group_photo: string | null;
-  // [修复 2026-09-01] 新增 allowed_work_types 字段，支持混合科室配置
   allowed_work_types: string | null;
   specialties: DepartmentSpecialty[];
   equipments: DepartmentEquipment[];

@@ -1,25 +1,4 @@
-// Copyright (c) 2026 Jarrett Merrick Zhang (zjm20@vip.qq.com)
-// Licensed under the MIT License. See LICENSE file for details.
 
-/**
- * 通知设置页（系统设置 → 通知设置）。
- *
- * [新增 2026-09-15]
- * ==================
- * 按**业务事件**配置系统站内信：
- *   1) 事件级开关——是否发送该通知；
- *   2) 文案模板——标题（纯文本）/ 正文（支持简单 HTML），支持 {变量} 占位；
- *   3) 收件人范围——沿用业务内置默认，或自定义规则（角色 / 科室 / 权限 / 工号 / 操作者）；
- *   4) 干跑预览与测试发送——保存前确认文案与收件人，避免误配。
- *
- * 默认行为一致性：事件清单与默认文案由后端注册表下发，管理员只保存「与默认不同」
- * 的部分；未配置的事件与改造前的通知行为逐字一致。因此本页无需前端登记事件：
- * 后端新增事件后，本页自动出现对应配置项。
- *
- * 权限：独立权限点 feature.notification（角色管理 →「系统设置」分类下的「通知设置」项），
- * 路由守卫 / 菜单入口 / 页面按钮 / 后端接口四处口径一致；存量角色由启动初始化
- * 一次性回填，升级后访问范围不缩水。
- */
 
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
@@ -30,7 +9,6 @@ import {
   BellOutlined, DeleteOutlined, PlusOutlined, SettingOutlined,
 } from '@ant-design/icons';
 import { useAuth } from '../../contexts/AuthContext';
-// [调整 2026-09-15] 页面门禁改用独立权限点 feature.notification（角色管理「系统设置」分类）
 import { hasPermission, PERM_FEATURE_NOTIFICATION } from '../../utils/permissions';
 import { getErrorMessage } from '../../utils/format';
 import { formatDateTime } from '../../utils/time';
@@ -50,10 +28,8 @@ import {
 const { Text, Paragraph } = Typography;
 const { useToken } = theme;
 
-/** 收件人规则的取值来源（后端 value_kind → 候选项） */
 type ValueKind = 'roles' | 'departments' | 'permissions' | 'users';
 
-/** 编辑抽屉的表单结构 */
 interface RuleFormItem {
   type?: string;
   value?: string[];
@@ -71,7 +47,6 @@ interface RuleFormValues {
   };
 }
 
-/** 把表单草稿归一化为后端 payload 结构的规则 */
 const normalizeRules = (rules?: RuleFormValues['recipient_rules']): RecipientRules => ({
   include: (rules?.include || []).map((r) => {
     const item: RecipientRuleItem = { type: r.type || '' };
@@ -94,23 +69,19 @@ const NotificationSettings: React.FC = () => {
   const [ruleTypes, setRuleTypes] = useState<RecipientRuleType[]>([]);
   const [limits, setLimits] = useState({ title: 200, content: 2000 });
   const [options, setOptions] = useState<RecipientOptions>({ roles: [], departments: [], permissions: [] });
-  /** 卡片快捷开关保存中的事件编码 */
   const [savingCode, setSavingCode] = useState<string | null>(null);
 
-  // ---- 编辑抽屉 ----
   const [editing, setEditing] = useState<NotificationEventItem | null>(null);
   const [form] = Form.useForm<RuleFormValues>();
   const [saving, setSaving] = useState(false);
   const [previewing, setPreviewing] = useState(false);
   const [testing, setTesting] = useState(false);
   const [preview, setPreview] = useState<NotificationPreviewResult | null>(null);
-  /** 变量点击插入的目标：最近聚焦的字段与其原生 DOM（用于在光标处插入） */
   const lastFieldRef = useRef<'title_template' | 'content_template'>('content_template');
   const lastElRef = useRef<HTMLInputElement | HTMLTextAreaElement | null>(null);
 
   const canEdit = hasPermission(user, PERM_FEATURE_NOTIFICATION);
 
-  // ==================== 数据加载 ====================
 
   const load = async (silent = false) => {
     if (!silent) setLoading(true);
@@ -125,20 +96,16 @@ const NotificationSettings: React.FC = () => {
     } finally {
       if (!silent) setLoading(false);
     }
-    // 候选项失败不阻塞页面（自定义规则仍可手工填写工号）
     try {
       setOptions(await getRecipientOptions());
     } catch {
-      /* 忽略：仅影响自定义规则的下拉候选项 */
     }
   };
 
   useEffect(() => {
     load();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  /** 按模块分组（顺序取自后端 MODULE_ORDER，未登记的模块追加在后） */
   const grouped = useMemo(() => {
     const map = new Map<string, NotificationEventItem[]>();
     events.forEach((e) => {
@@ -170,12 +137,7 @@ const NotificationSettings: React.FC = () => {
     users: [],
   };
 
-  // ==================== 卡片快捷开关 ====================
 
-  /**
-   * 卡片开关：只改 enabled，其余字段按「保留既有自定义 / 未自定义则继续继承默认」送回，
-   * 避免一次开关操作把管理员的自定义文案或收件人规则覆盖掉。
-   */
   const toggleEnabled = async (item: NotificationEventItem, next: boolean) => {
     if (item.recipient_mode === 'custom' && !item.recipient_rules) {
       message.warning('该事件的自定义收件人规则缺失，请先点「配置」重新设置后再开启');
@@ -199,7 +161,6 @@ const NotificationSettings: React.FC = () => {
     }
   };
 
-  // ==================== 编辑抽屉 ====================
 
   const openEdit = (item: NotificationEventItem) => {
     setEditing(item);
@@ -210,7 +171,6 @@ const NotificationSettings: React.FC = () => {
     setPreview(null);
   };
 
-  /** 抽屉内表单初始值（同时用于「恢复默认」后的重建） */
   const buildInitialValues = (item: NotificationEventItem): RuleFormValues => ({
     enabled: item.enabled,
     title_template: item.title_template || item.default_title,
@@ -226,7 +186,6 @@ const NotificationSettings: React.FC = () => {
     },
   });
 
-  /** 变量插入：优先插入到最近聚焦输入框的光标处，退化时追加到末尾 */
   const insertVariable = (name: string) => {
     const field = lastFieldRef.current;
     const current = (form.getFieldValue(field) as string) || '';
@@ -244,7 +203,6 @@ const NotificationSettings: React.FC = () => {
         try {
           el.setSelectionRange(pos, pos);
         } catch {
-          /* 忽略：部分浏览器在重新聚焦前不允许设置选区 */
         }
       });
       return;
@@ -260,14 +218,13 @@ const NotificationSettings: React.FC = () => {
     });
   };
 
-  /** 保存：与默认文案一致（或清空）时送空串，让该字段继续继承注册表默认 */
   const handleSave = async () => {
     if (!editing) return;
     let values: RuleFormValues;
     try {
       values = await form.validateFields();
     } catch {
-      return; // 校验失败已由表单提示
+      return; 
     }
 
     const mode = values.recipient_mode === 'custom' ? 'custom' : 'default';
@@ -300,7 +257,6 @@ const NotificationSettings: React.FC = () => {
     }
   };
 
-  /** 恢复默认：删除该事件的全部覆盖（文案与收件人规则） */
   const handleReset = () => {
     if (!editing) return;
     const target = editing;
@@ -322,7 +278,6 @@ const NotificationSettings: React.FC = () => {
     });
   };
 
-  /** 预览：按当前表单草稿渲染，不发送、不落库 */
   const handlePreview = async () => {
     if (!editing) return;
     const values = form.getFieldsValue(true) as RuleFormValues;
@@ -333,7 +288,6 @@ const NotificationSettings: React.FC = () => {
     setPreviewing(true);
     try {
       const result = await previewNotificationRule(editing.code, {
-        // 清空 = 恢复默认：空模板时不传草稿，改用默认文案渲染，预览才不会误导
         title_template: titleTpl ? values.title_template : editing.default_title,
         content_template: contentTpl ? values.content_template : editing.default_content,
         recipient_mode: mode,
@@ -347,7 +301,6 @@ const NotificationSettings: React.FC = () => {
     }
   };
 
-  /** 测试发送：向本人发送一封站内信（按**已保存**的配置渲染，忽略事件开关） */
   const handleTest = async () => {
     if (!editing) return;
     setTesting(true);
@@ -361,7 +314,6 @@ const NotificationSettings: React.FC = () => {
     }
   };
 
-  // ==================== 渲染 ====================
 
   return (
     <PageContainer maxWidth={960}>
@@ -373,13 +325,13 @@ const NotificationSettings: React.FC = () => {
         <Text type="secondary">
           只展示需要发送系统站内信的事件。未配置的事件按系统默认行为执行；保存后立即生效，无需重启。
         </Text>
-        {/* [调整 2026-12-11] 可编辑/只读标签去色：模式提示不占状态色 */}
+        { }
         <Tag style={{ marginLeft: token.marginXS }}>
           {canEdit ? '可编辑' : '只读'}
         </Tag>
       </div>
 
-      {/* [调整 2026-12-11] Card → panel：加载 / 空态 / 事件卡统一为「白底 + 发丝线 + 栏头」面板 */}
+      { }
       {loading ? (
         <section className="panel">
           <div className="panel__empty panel__empty--compact"><Spin /></div>
@@ -402,7 +354,7 @@ const NotificationSettings: React.FC = () => {
                       <BellOutlined style={{ color: token.colorPrimary }} />
                       <span className="panel__title">{item.label}</span>
                       {!item.enabled && <Tag>已关闭</Tag>}
-                      {/* [调整 2026-12-11] 「已自定义」去蓝色：分类标记不占状态色 */}
+                      { }
                       {item.customized && <Tag>已自定义</Tag>}
                     </Space>
                     <div className="panel__actions">
@@ -448,7 +400,7 @@ const NotificationSettings: React.FC = () => {
         ))
       )}
 
-      {/* ==================== 编辑抽屉 ==================== */}
+      { }
       <Drawer
         open={!!editing}
         onClose={closeEdit}
@@ -603,7 +555,6 @@ const NotificationSettings: React.FC = () => {
                                         disabled={!canEdit}
                                         options={ruleTypes.map((r) => ({ value: r.type, label: r.label }))}
                                         onChange={() => {
-                                          // 切换类型后清空取值与范围，避免残留上一类型的配置
                                           form.setFieldValue(['recipient_rules', 'include', field.name, 'value'], undefined);
                                           form.setFieldValue(['recipient_rules', 'include', field.name, 'scope'], undefined);
                                         }}
@@ -694,7 +645,7 @@ const NotificationSettings: React.FC = () => {
         )}
       </Drawer>
 
-      {/* ==================== 预览结果 ==================== */}
+      { }
       <Modal
         open={!!preview}
         onCancel={() => setPreview(null)}

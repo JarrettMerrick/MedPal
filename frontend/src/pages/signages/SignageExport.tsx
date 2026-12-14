@@ -1,26 +1,18 @@
-// [重构 2026-09-07] 标识导入导出页：
-// ① 数据导出：按院区/楼栋/分类/状态/关键词筛选，导出 Excel / CSV（列与导入模板一致）；
-// ② 附件批量导出：两步式——先生成后台打包任务（单卷≤500MB 自动分卷），再按分卷下载；压缩包保留 24 小时；
-// ③ 数据导入：下载 xlsx 模板 → 上传模板文件批量导入，展示成功/跳过/逐行错误明细。
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { downloadBlob as downloadBlobCore } from '../../utils/fileUtils';
-// [修复 2026-09-17] 移除静态 message：改用 App.useApp() 实例（静态方法无法消费动态主题）
 import {
   App, Card, Button, Select, Input, Space, Checkbox, Upload, Alert, Divider, Typography, Spin,
-  // [新增 2026-09-22] Popconfirm：删除导出任务前的二次确认
   Popconfirm,
 } from 'antd';
 import {
   DownloadOutlined, FileExcelOutlined, FileTextOutlined, FolderOpenOutlined,
   UploadOutlined, FileAddOutlined,
-  // [新增 2026-09-22] 删除按钮图标
   DeleteOutlined,
 } from '@ant-design/icons';
 import type { UploadFile } from 'antd';
 import { campusApi } from '../../api/campus';
 import { getActiveSignageCategories } from '../../api/signage-settings';
 import { SIGNAGE_STATUS_OPTIONS } from '../../constants/signageStatus';
-// [改进 2026-09-21 / Q-12] 统一错误文案提取（detail 优先、按状态码回落、message 兜底）
 import api, { getErrorMessage } from '../../api/client';
 import { formatDateTimeStandard } from '../../utils/time';
 import PageContainer from '../../components/PageContainer';
@@ -28,19 +20,11 @@ import PageHeader from '../../components/PageHeader';
 
 const { Text } = Typography;
 
-/**
- * 带鉴权下载文件 Blob（导出接口返回二进制流）
- * [修复 2026-09-08] 改走 axios 客户端：原先裸 fetch 读取了不存在的 localStorage 'token' 键
- * （实际键名为 access_token），导致 Authorization: Bearer null 恒定 401；
- * 且裸 fetch 不经过拦截器，令牌过期时无法静默刷新。现走 api 实例自动携带令牌并支持 401 静默刷新重试。
- */
 async function downloadBlob(url: string, filename: string): Promise<void> {
   let response;
   try {
-    // axios 实例 baseURL 为 /api，传入的 url 已带 /api 前缀，需去掉避免拼接成 /api/api
     response = await api.get(url.replace(/^\/api/, ''), { responseType: 'blob' });
   } catch (e) {
-    // 错误响应体是 Blob，解析其中的 detail 提示
     const err = e as { response?: { status?: number; data?: unknown } };
     const errData = err.response?.data;
     let detail = `导出失败（${err.response?.status ?? ''}）`;
@@ -51,33 +35,25 @@ async function downloadBlob(url: string, filename: string): Promise<void> {
       } else if ((errData as { detail?: string } | undefined)?.detail) {
         detail = (errData as { detail: string }).detail;
       }
-    } catch { /* 解析失败用默认提示 */ }
+    } catch {  }
     throw new Error(detail);
   }
-  // [修正 2026-09-22] 改用公共 downloadBlob：原实现缺 appendChild，
-  // 在 Firefox 下 click() 不会触发下载（表现为"点了没反应"），
-  // 且 revoke 紧跟在 click 之后，大文件时可能尚未开始下载就失去数据源。
-  // 本文件上方有一个同名的业务函数（带鉴权发起请求），故用别名引用公共工具
   downloadBlobCore(response.data as Blob, filename);
 }
 
 const SignageExport: React.FC = () => {
-  // [修复 2026-09-17] 从 App context 获取 message：与全局主题、国际化保持一致
   const { message } = App.useApp();
-  // ===== 筛选条件 =====
   const [campus, setCampus] = useState<string>();
   const [building, setBuilding] = useState<string>();
   const [category, setCategory] = useState<string>();
   const [status, setStatus] = useState<string>();
   const [search, setSearch] = useState<string>();
 
-  // ===== 下拉选项数据 =====
   const [campuses, setCampuses] = useState<{ id: number; name: string }[]>([]);
   const [buildings, setBuildings] = useState<{ id: number; name: string }[]>([]);
   const [categories, setCategories] = useState<{ name: string }[]>([]);
   const [optionsLoading, setOptionsLoading] = useState(false);
 
-  // ===== 附件导出（[新增 2026-09-08] 两步式：生成任务 → 轮询 → 分卷下载） =====
   const [includeTypes, setIncludeTypes] = useState<string[]>(['design', 'photo', 'qrcode']);
   const [preparing, setPreparing] = useState(false);
   interface ExportPart { filename: string; size: number }
@@ -95,7 +71,6 @@ const SignageExport: React.FC = () => {
   const [tasks, setTasks] = useState<ExportTask[]>([]);
   const pollRef = useRef<number | null>(null);
 
-  // ===== 导入 =====
   const [importing, setImporting] = useState(false);
   const [importResult, setImportResult] = useState<{
     total: number; created: number; skipped: number; errors: string[];
@@ -104,7 +79,6 @@ const SignageExport: React.FC = () => {
 
   const [loading, setLoading] = useState(false);
 
-  // 初始加载筛选选项：院区、分类
   useEffect(() => {
     setOptionsLoading(true);
     Promise.all([
@@ -118,7 +92,6 @@ const SignageExport: React.FC = () => {
       .finally(() => setOptionsLoading(false));
   }, []);
 
-  // 院区变化时加载该院区楼栋列表
   const campusId = useMemo(() => campuses.find((c) => c.name === campus)?.id, [campuses, campus]);
   useEffect(() => {
     setBuilding(undefined);
@@ -129,7 +102,6 @@ const SignageExport: React.FC = () => {
       .catch(() => setBuildings([]));
   }, [campusId]);
 
-  // 组装筛选查询串（导出数据与附件共用同一口径）
   const buildQuery = (extra: Record<string, string | boolean> = {}) => {
     const params = new URLSearchParams();
     if (campus) params.append('campus', campus);
@@ -141,7 +113,6 @@ const SignageExport: React.FC = () => {
     return params.toString();
   };
 
-  // 数据导出（xlsx / csv）
   const handleExport = async (format: 'xlsx' | 'csv') => {
     setLoading(true);
     try {
@@ -154,14 +125,12 @@ const SignageExport: React.FC = () => {
     }
   };
 
-  // [新增 2026-09-08] 附件批量导出（两步式）：第一步生成后台打包任务并轮询状态；第二步按分卷下载
   const loadTasks = () => {
     api.get('/signage-export/attachments/tasks')
       .then((r) => setTasks(r.data || []))
-      .catch(() => { /* 列表加载失败不打断页面 */ });
+      .catch(() => {  });
   };
 
-  // 轮询当前任务状态，直至 done/failed
   const startPolling = (taskId: string) => {
     if (pollRef.current) window.clearInterval(pollRef.current);
     pollRef.current = window.setInterval(async () => {
@@ -177,7 +146,6 @@ const SignageExport: React.FC = () => {
           else message.error(t.error || '压缩包生成失败');
         }
       } catch {
-        // 单次轮询失败忽略，下一轮继续
       }
     }, 2500);
   };
@@ -213,12 +181,6 @@ const SignageExport: React.FC = () => {
     }
   };
 
-  /**
-   * [新增 2026-09-22] 手动删除导出任务（连同已生成的压缩包）。
-   *
-   * 此前导出包只能等 24 小时保留期自动清理；若生成后立刻发现筛选条件选错，
-   * 体积不小的压缩包会在磁盘上白占一天，用户也无法主动回收。
-   */
   const handleDeleteTask = async (taskId: string) => {
     try {
       await api.delete(`/signage-export/attachments/${encodeURIComponent(taskId)}`);
@@ -229,15 +191,12 @@ const SignageExport: React.FC = () => {
     }
   };
 
-  // 卸载时停止轮询
   useEffect(() => () => {
     if (pollRef.current) window.clearInterval(pollRef.current);
   }, []);
 
-  // 初始加载历史任务列表
   useEffect(() => { loadTasks(); }, []);
 
-  // 下载导入模板
   const handleDownloadTemplate = async () => {
     try {
       await downloadBlob('/api/signage-export/import-template', '标识导入模板.xlsx');
@@ -246,14 +205,12 @@ const SignageExport: React.FC = () => {
     }
   };
 
-  // 上传并导入
   const handleImport = async (file: File) => {
     setImporting(true);
     setImportResult(null);
     try {
       const fd = new FormData();
       fd.append('file', file);
-      // [修复 2026-09-08] 改走 axios 客户端（原裸 fetch 读取错误的 'token' 键导致 401，且无静默刷新）
       const data = await api.post('/signage-export/import', fd).then((r) => r.data);
       setImportResult(data);
       message.success(`导入完成：成功 ${data.created} 条${data.errors?.length ? `，失败 ${data.errors.length} 条` : ''}`);
@@ -263,7 +220,7 @@ const SignageExport: React.FC = () => {
       setImporting(false);
       setFileList([]);
     }
-    return false; // 阻止 antd Upload 自动上传
+    return false; 
   };
 
   return (
@@ -316,7 +273,7 @@ const SignageExport: React.FC = () => {
         </Space>
       </Card>
 
-      {/* [重构 2026-09-08] 附件批量导出改为两步式：① 生成后台打包任务（单卷≤500MB 自动分卷）；② 按分卷下载。压缩包保留 24 小时 */}
+      { }
       <Card title="附件批量导出（两步式：生成 → 下载）">
         <Space direction="vertical" style={{ width: '100%' }} size={12}>
           <Checkbox.Group
@@ -354,7 +311,7 @@ const SignageExport: React.FC = () => {
         </Space>
       </Card>
 
-      {/* 第二步：分卷下载列表 */}
+      { }
       <Card title="第二步：下载压缩包（保留 24 小时）">
         {(() => {
           const doneTasks = [
@@ -377,9 +334,7 @@ const SignageExport: React.FC = () => {
                       附件：二维码 {t.counts?.qrcode ?? 0} · 设计文件 {t.counts?.design ?? 0} · 现场照片 {t.counts?.photo ?? 0}
                     </span>
                     <span>保留至：{t.expires_at ? formatDateTimeStandard(t.expires_at) : '-'}</span>
-                    {/* [新增 2026-09-22] 手动删除：此前只能等 24 小时到期自动清理，
-                        生成后立刻发现选错条件时，压缩包要在磁盘上白占一天。
-                        用 Popconfirm 二次确认 —— 删除会连同压缩包一起移除且不可恢复。 */}
+                    { }
                     <Popconfirm
                       title="删除该导出任务？"
                       description="将同时删除已生成的压缩包，操作不可恢复。"

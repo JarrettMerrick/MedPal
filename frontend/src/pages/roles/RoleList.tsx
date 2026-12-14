@@ -1,11 +1,4 @@
-// Copyright (c) 2026 Jarrett Merrick Zhang (zjm20@vip.qq.com)
-// Licensed under the MIT License. See LICENSE file for details.
 
-/**
- * 角色权限配置 — 严格 RBAC 权限控制页面。
- * [调整 2026-10-20] 菜单由「系统设置 → 角色管理」独立为「角色权限配置」，页面标题同步。
- * [改进] 手写 table/modal/checkbox → Table/Modal/Checkbox/Button
- */
 
 import React, { useEffect, useState } from 'react';
 import { usePageParams } from '../../hooks/usePageParams';
@@ -16,7 +9,6 @@ import { getRoles, createRole, updateRole, deleteRole, getPermissionsByCategory 
 import type { Role, PermissionCategory, Permission } from '../../types/role';
 import { useAuth } from '../../contexts/AuthContext';
 import { hasPermission, PERM_ROLE_CREATE, PERM_ROLE_EDIT, PERM_ROLE_DELETE } from '../../utils/permissions';
-// [新增 2026-11-03] 统一错误文案（含请求号），收敛 catch 处的 any（TS-01）
 import { getErrorMessage } from '../../api/client';
 import PageContainer from '../../components/PageContainer';
 import PageHeader from '../../components/PageHeader';
@@ -46,9 +38,7 @@ const RoleList: React.FC = () => {
   const [editRole, setEditRole] = useState<Role | null>(null);
   const [permCategories, setPermCategories] = useState<PermissionCategory[]>([]);
   const [viewOnly, setViewOnly] = useState(false);
-  // [新增 2026-11-02] 账号权限现状盘点弹窗开关
   const [reportOpen, setReportOpen] = useState(false);
-  // [新增 2026-11-02] 角色 × 权限点矩阵弹窗开关
   const [matrixOpen, setMatrixOpen] = useState(false);
 
   const { params, setParam } = usePageParams({
@@ -59,7 +49,6 @@ const RoleList: React.FC = () => {
   const page = Number(params.page);
   const search = params.search;
 
-  // 使用 useCompositionInput 处理 IME 输入
   const {
     value: searchInputValue,
     handleChange: handleSearchChange,
@@ -163,7 +152,6 @@ const RoleList: React.FC = () => {
       <div className="filters">
         <Space.Compact style={{ width: 360 }}>
           <Input
-            // [修复 2026-09-05] 补充 id：消除「表单元素缺少 id/name」可访问性告警
             id="role-search"
             placeholder="搜索角色名称..."
             value={searchInputValue} 
@@ -184,13 +172,13 @@ const RoleList: React.FC = () => {
         </div>
       </section>
 
-      {/* 账号权限现状盘点 Modal */}
+      { }
       <AccountPermissionReportModal open={reportOpen} onClose={() => setReportOpen(false)} />
 
-      {/* 角色 × 权限点矩阵 Modal */}
+      { }
       <PermissionMatrixModal open={matrixOpen} onClose={() => setMatrixOpen(false)} />
 
-      {/* 表单 Modal */}
+      { }
       <Modal open={showForm} onCancel={() => setShowForm(false)} footer={null} width={700}
         title={editRole ? (viewOnly ? `查看角色：${editRole.display_name}` : '编辑角色') : '新增角色'}>
         {viewOnly && <Alert message="您没有编辑权限，当前为只读查看模式。如需修改请联系超级管理员。" type="warning" showIcon style={{ marginBottom: 16 }} />}
@@ -234,9 +222,7 @@ const RoleList: React.FC = () => {
                       {cat.permissions.map(perm => (
                         <Checkbox key={perm.id} checked={form.permission_ids.includes(perm.id)} disabled={viewOnly}
                           onChange={() => togglePermission(perm.id)}>
-                          {/* [新增 2026-09-15] 悬停展示权限说明：如「照片上传」的适用范围
-                              （本人不受限 / 为他人上传受科室·工种数据范围限制）与默认启用状态，
-                              便于管理员在授予或回收时了解权限边界 */}
+                          { }
                           {perm.description ? (
                             <Tooltip title={perm.description} placement="top" mouseEnterDelay={0.4}>
                               <span style={{ cursor: 'help' }}>{perm.display_name}</span>

@@ -1,6 +1,4 @@
-// [修复 2026-09-04] 供应商设置页面：维护制作厂商
 import React, { useState, useEffect } from 'react';
-// [修复 2026-09-17] 移除静态 message：改用 App.useApp() 实例（静态方法无法消费动态主题）
 import {
   App, Card, Table, Button, Space, Modal, Form, Input, Select,
   Popconfirm, Tag, Breadcrumb, Typography, Row, Col
@@ -12,25 +10,15 @@ import {
 import { Link } from 'react-router-dom';
 import { getSuppliers, createSupplier, updateSupplier, deleteSupplier } from '../../api/signage-settings';
 import type { Supplier } from '../../api/signage-settings';
-// [统一时间口径] 时间展示一律走 utils/time（原 updated_at 列未加 render，直接把 UTC 原值显示出来）
 import { formatDateTimeStandard } from '../../utils/time';
 
 const { Title, Text } = Typography;
 const { Option } = Select;
 
-/**
- * 供应商类型名称。
- * [调整 2026-11-03] 原为 `getTypeName(type)` 函数，但调用方始终传空串、函数体也不读参数，
- * 属于「看着像有分支、实际没有」的伪抽象。当前系统只有「制作厂商」一种类型，
- * 收敛为一个常量，将来真出现多类型时再按需引入映射表。
- */
 const SUPPLIER_TYPE_NAME = '制作厂商';
 
-// [修复 2026-09-04] 供应商设置页面组件
 const SupplierSettings: React.FC = () => {
-  // [修复 2026-09-17] 从 App context 获取 message：与全局主题、国际化保持一致
   const { message } = App.useApp();
-  // 状态管理
   const [suppliers, setSuppliers] = useState<Supplier[]>([]);
   const [loading, setLoading] = useState(false);
   const [searchText, setSearchText] = useState('');
@@ -38,7 +26,6 @@ const SupplierSettings: React.FC = () => {
   const [editingItem, setEditingItem] = useState<Supplier | null>(null);
   const [form] = Form.useForm();
 
-  // [修复 2026-09-04] 从后端API加载供应商数据
   const loadSuppliers = async () => {
     setLoading(true);
     try {
@@ -55,26 +42,15 @@ const SupplierSettings: React.FC = () => {
     loadSuppliers();
   }, []);
 
-  // 搜索变化时重新加载
   useEffect(() => {
     loadSuppliers();
   }, [searchText]);
 
-  // [修复 2026-09-04] 表格列定义
-  // [调整 2026-09-19] 列宽按库中**实际数据长度**收敛，消除整表横向滚动：
-  //   实测 供应商名称 ≤12 字、联系人 3 字、电话 11 位、地址 ≤17 字、邮箱 19 字符，
-  //   各列据此给足固定宽度后，仅「地址」不设宽度吸收剩余空间 ——
-  //   表格总宽恒等于容器宽度，不再溢出产生横向滚动条。
-  //   「地址」同时去掉 ellipsis 并允许跨行：长地址换行完整展示，
-  //   而不是被截成省略号（原实现的主要问题）。
   const columns = [
     {
       title: '供应商名称',
       dataIndex: 'name',
       key: 'name',
-      // 固定 160px：最长 12 字（南通华宇标识制作有限公司）在此宽度内折为 2 行。
-      // （试过「不设宽度交给浏览器按内容比例分配」，结果是名称被更长的地址挤到 3 行，
-      //   不如给定宽稳定；地址列承载最长的内容，让它单独吃掉剩余空间更合理。）
       width: 160,
       render: (text: string) => <Text strong>{text}</Text>,
     },
@@ -94,8 +70,6 @@ const SupplierSettings: React.FC = () => {
       title: '供应商地址',
       dataIndex: 'address',
       key: 'address',
-      // 不设 width：作为最长文本列吸收全部剩余空间；允许跨行 + 兜底最小宽度
-      // （style 需断言为 CSSProperties，否则 'break-word' 会被推断为 string —— TS2322）
       onCell: () => ({
         style: { whiteSpace: 'normal', wordBreak: 'break-word', minWidth: 140 } as React.CSSProperties,
       }),
@@ -104,8 +78,6 @@ const SupplierSettings: React.FC = () => {
       title: '邮箱',
       dataIndex: 'email',
       key: 'email',
-      // 同样不设 width，与地址共享剩余空间；邮箱串本身不含空格，
-      // 必须靠 wordBreak 才能断行，否则会把列撑宽并顶出横向滚动条
       onCell: () => ({
         style: { whiteSpace: 'normal', wordBreak: 'break-word', minWidth: 120 } as React.CSSProperties,
       }),
@@ -126,9 +98,6 @@ const SupplierSettings: React.FC = () => {
       dataIndex: 'updated_at',
       key: 'updated_at',
       width: 110,
-      // [统一时间口径] 补 render：原实现直接输出后端 UTC 串，比北京时间少 8 小时
-      // [调整 2026-09-19] 改为「日期 / 时间」两行展示：整串 19 字符放在窄列里会被
-      // 折成三行（2026- / 09-17 / 14:01:43），既难看又占高；两行展示省宽度也好读。
       render: (v: string) => {
         if (!v) return '-';
         const [date, time] = formatDateTimeStandard(v).split(' ');
@@ -143,8 +112,6 @@ const SupplierSettings: React.FC = () => {
     {
       title: '操作',
       key: 'actions',
-      // [调整 2026-12-10] 100 → 164：与标识分类设置页同款「编辑 / 删除」带图标按钮，
-      // 实测需 154~162px，原 100px 必然溢出（详见 SignageCategorySettings 列宽说明）。
       width: 164,
       render: (_: unknown, record: Supplier) => (
         <Space size="small">
@@ -171,9 +138,7 @@ const SupplierSettings: React.FC = () => {
     },
   ];
 
-  // [修复 2026-09-04] 数据已通过API加载并按搜索过滤
 
-  // [修复 2026-09-04] 处理新增/编辑
   const handleAdd = () => {
     setEditingItem(null);
     form.resetFields();
@@ -201,11 +166,9 @@ const SupplierSettings: React.FC = () => {
     try {
       const values = await form.validateFields();
       if (editingItem) {
-        // 编辑模式
         await updateSupplier(editingItem.id, values);
         message.success('编辑成功');
       } else {
-        // 新增模式
         await createSupplier({ ...values, is_active: true });
         message.success('新增成功');
       }
@@ -213,9 +176,7 @@ const SupplierSettings: React.FC = () => {
       form.resetFields();
       loadSuppliers();
     } catch (error) {
-      if (error && typeof error === 'object' && 'errorFields' in error) {
-        // 表单验证失败，不做处理
-      } else {
+      if (!(error && typeof error === 'object' && 'errorFields' in error)) {
         message.error('操作失败');
       }
     }
@@ -223,8 +184,8 @@ const SupplierSettings: React.FC = () => {
 
   return (
     <div>
-      {/* 面包屑导航 */}
-      {/* [修复 2026-09-05] 迁移到 antd v5 的 items 写法，消除 Breadcrumb.Item 弃用告警 */}
+      { }
+      { }
       <Breadcrumb
         style={{ marginBottom: 16 }}
         items={[
@@ -234,7 +195,7 @@ const SupplierSettings: React.FC = () => {
         ]}
       />
 
-      {/* 页面标题 */}
+      { }
       <Row justify="space-between" align="middle" style={{ marginBottom: 16 }}>
         <Col>
           <Title level={4} style={{ margin: 0 }}>
@@ -249,11 +210,10 @@ const SupplierSettings: React.FC = () => {
         </Col>
       </Row>
 
-      {/* 搜索和表格 */}
+      { }
       <Card>
         <div style={{ marginBottom: 16 }}>
           <Input
-            // [修复 2026-09-05] 补充 id：消除「表单元素缺少 id/name」可访问性告警
             id="supplier-search"
             placeholder="搜索供应商名称或联系人"
             prefix={<SearchOutlined />}
@@ -273,7 +233,7 @@ const SupplierSettings: React.FC = () => {
         />
       </Card>
 
-      {/* 新增/编辑模态框 */}
+      { }
       <Modal
         title={`${editingItem ? '编辑' : '新增'}${SUPPLIER_TYPE_NAME}`}
         open={modalVisible}

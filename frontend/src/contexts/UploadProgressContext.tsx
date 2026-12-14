@@ -1,20 +1,4 @@
-// Copyright (c) 2026 Jarrett Merrick Zhang (zjm20@vip.qq.com)
-// Licensed under the MIT License. See LICENSE file for details.
 
-/**
- * 全局上传进度弹窗
- *
- * [新增 2026-11-04] 需求：所有附件上传的进度统一以弹窗呈现，不再分散在页面内联卡片上。
- *
- * 设计：
- *   - `trackUpload(name, run)` 包裹一次上传任务，run 收到 onProgress 回调。
- *   - 多个文件同时上传时，弹窗内按条目并列展示，互不覆盖（如验收时多项目批量传图）。
- *   - 全部完成后自动延时关闭；出现失败则保留弹窗并标红，由用户手动关闭。
- *
- * 与逐组件自绘进度的取舍：
- *   上传是"页面级临时状态"，内联卡片会挤占页面布局且在弹窗（Modal）内上传时无处安放；
- *   统一到全局单例弹窗后，任务详情、录入页、退回修改弹窗等入口行为一致。
- */
 
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { Flex, Modal, Progress, Typography } from 'antd';
@@ -32,7 +16,6 @@ export interface UploadEntry {
 }
 
 interface UploadProgressContextValue {
-  /** 包裹一次上传任务：自动开弹窗、更新进度、结束收尾 */
   trackUpload: <T>(
     name: string,
     run: (onProgress: (percent: number) => void) => Promise<T>,
@@ -41,7 +24,6 @@ interface UploadProgressContextValue {
 
 const UploadProgressContext = createContext<UploadProgressContextValue | null>(null);
 
-/** 全部完成后自动关闭的延时（ms）：留一点时间让用户看到 100% */
 const AUTO_CLOSE_DELAY = 900;
 
 export const UploadProgressProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
@@ -68,7 +50,6 @@ export const UploadProgressProvider: React.FC<{ children: React.ReactNode }> = (
     setOpen(true);
     try {
       const result = await run((percent) => {
-        // 完成前最多显示 99%，避免进度条先满再等待服务端合并
         updateEntry(id, { percent: Math.min(Math.round(percent), 99) });
       });
       updateEntry(id, { percent: 100, status: 'done' });
@@ -80,7 +61,6 @@ export const UploadProgressProvider: React.FC<{ children: React.ReactNode }> = (
     }
   }, [updateEntry]);
 
-  // 全部完成（无失败）后自动关闭
   useEffect(() => {
     if (!open || entries.length === 0) return;
     const allDone = entries.every((item) => item.status === 'done');
@@ -95,8 +75,6 @@ export const UploadProgressProvider: React.FC<{ children: React.ReactNode }> = (
   }, [entries, open]);
 
   const hasActive = entries.some((item) => item.status === 'uploading');
-  // [新增 2026-12-09] 失败项计数：原标题只看「是否仍在上传」，
-  // 全部失败时也会显示「上传完成」，用户会误以为上传成功
   const failedCount = entries.filter((item) => item.status === 'error').length;
   const modalTitle = (() => {
     if (hasActive) return '正在上传附件';
@@ -105,7 +83,7 @@ export const UploadProgressProvider: React.FC<{ children: React.ReactNode }> = (
   })();
 
   const handleClose = () => {
-    if (hasActive) return; // 上传中禁止关闭，避免用户误以为已取消
+    if (hasActive) return; 
     setOpen(false);
     setEntries([]);
   };
@@ -162,13 +140,11 @@ export const UploadProgressProvider: React.FC<{ children: React.ReactNode }> = (
   );
 };
 
-/** 获取全局上传进度 API（未包裹 Provider 时降级为直接执行） */
 export const useUploadProgress = (): UploadProgressContextValue => {
   const ctx = useContext(UploadProgressContext);
   if (ctx) return ctx;
   return {
     trackUpload: async (name, run) => run(() => {
-      // 无 Provider 时静默降级：不展示进度，但上传本身照常完成
       void name;
     }),
   };

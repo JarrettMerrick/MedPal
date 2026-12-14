@@ -1,14 +1,4 @@
-// Copyright (c) 2026 Jarrett Merrick Zhang (zjm20@vip.qq.com)
-// Licensed under the MIT License. See LICENSE file for details.
 
-/**
- * 制度审核（信息审核页第三个 Tab）
- *
- * [新增 2026-11-05] 业务口径：
- *   - 新增制度时必须指定「制度来源人」，新增后为待审核，不发布、不可修改；
- *   - 制度来源人（或超级管理员兜底）在本页确认：通过 = 发布并解锁修改；驳回 = 退回修改；
- *   - 普通账号只看「我是来源人」的制度；超级管理员看全部。
- */
 import React, { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { App, Button, Input, Modal, Segmented, Space, Table, Tag, Typography, theme } from 'antd';
@@ -66,7 +56,6 @@ const RegulationReview: React.FC = () => {
 
   useEffect(() => {
     load();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [status, page]);
 
   const handleApprove = (record: Regulation) => {
@@ -159,7 +148,6 @@ const RegulationReview: React.FC = () => {
         ),
     },
     {
-      // [调整 2026-12-10] 150 → 164：「通过 / 驳回」两个带图标按钮实测需 154~162px
       title: '操作', key: 'action', width: 164,
       render: (_, record) =>
         (record.review_status || 'pending') === 'pending' ? (

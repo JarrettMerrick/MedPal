@@ -1,16 +1,4 @@
-// Copyright (c) 2026 Jarrett Merrick Zhang (zjm20@vip.qq.com)
-// Licensed under the MIT License. See LICENSE file for details.
 
-/**
- * 自动运维 - 运维台账（保留一年）
- *
- * 所有运维操作（定时执行、手动补跑、清理流程的每一步、计划修改）都会留一条记录，
- * 保留一年后由系统自动清理。与「审计日志」的区别：
- * - 审计日志回答"谁动了系统"（全局敏感操作，保留 90 天）；
- * - 运维台账回答"运维任务跑得怎么样、清理了哪些文件"（保留一年，可按作业/来源/结果检索）。
- *
- * 时间均为北京时间展示；展开行可查看当时的详细参数（如清理批次、拦截路径等）。
- */
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   Alert, App, Button, Input, Select, Table, Tag, Tooltip, Typography, theme,
@@ -27,7 +15,6 @@ const { useToken } = theme;
 
 const PAGE_SIZE = 20;
 
-/** 操作类型 → 中文（定时/手动执行作业的 action 为作业 id，另行按作业清单映射） */
 const ACTION_LABELS: Record<string, string> = {
   ops_manual_run: '手动执行作业',
   ops_schedule_update: '修改执行计划',
@@ -42,7 +29,6 @@ const ACTION_LABELS: Record<string, string> = {
   orphan_purge_notice: '彻底删除前提醒',
 };
 
-// [调整 2026-12-11] 来源彩色映射移除：来源是分类不占状态色，统一中性 Tag
 
 const DAY_OPTIONS = [
   { value: 1, label: '最近 24 小时' },
@@ -103,7 +89,6 @@ const OpsHistoryTab: React.FC = () => {
 
   useEffect(() => { void load(1, { days: 30 }); }, [load]);
 
-  // 筛选项（来源 / 作业清单）：加载失败不影响台账本身的查询
   useEffect(() => {
     getOpsHistoryOptions()
       .then(setFilterOptions)
@@ -139,7 +124,6 @@ const OpsHistoryTab: React.FC = () => {
       title: '结果',
       dataIndex: 'success',
       width: 80,
-      // [调整 2026-12-11] 执行结果去色块：成功中性、失败红字（仅问题状态上色）
       render: (value: boolean) => (
         value ? <Tag>成功</Tag> : <span className="queue__flag">失败</span>
       ),
@@ -180,7 +164,7 @@ const OpsHistoryTab: React.FC = () => {
         description="与「审计日志」不同：审计日志记录谁动了系统（保留 90 天）；本台账记录运维任务执行与文件清理的完整过程，失败记录也在此留档。"
       />
 
-      {/* [调整 2026-12-11] 筛选行改用全局 .filters；表格包进 panel（贴边） */}
+      { }
       <div className="filters">
         <Select
           allowClear

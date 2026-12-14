@@ -1,17 +1,4 @@
-// Copyright (c) 2026 Jarrett Merrick Zhang (zjm20@vip.qq.com)
-// Licensed under the MIT License. See LICENSE file for details.
 
-/**
- * 设计文件选择器（协作需求「关联附件」用）
- *
- * [新增 2026-09-30] 任务附件有两种来源，本组件负责第二种：从**文件库**里挑已有文件做关联，
- * 与"上传新文件"互补 ——
- *   - 上传：文件只属于这个任务，落盘在 uploads/tasks/<任务ID>/；
- *   - 关联：引用文件库里的同一份文件（磁盘只存一份），适合通用素材/标准设计文件复用。
- *
- * 权限：浏览文件库需要 file.view（品牌部亦可）；无权限时后端返回 403，
- * 这里把后端文案原样提示，避免用户以为是"系统坏了"。
- */
 import React, { useCallback, useEffect, useState } from 'react';
 import { App, Input, Modal, Space, Switch, Table, Tag, Typography } from 'antd';
 import type { ColumnsType } from 'antd/es/table';
@@ -25,18 +12,14 @@ const { Text } = Typography;
 export interface PickedFile {
   id: number;
   name: string;
-  /** [新增 2026-11-05] 文件扩展名（含点小写），供调用方判别 PDF 等类型 */
   file_ext?: string | null;
-  /** [新增 2026-11-05] 文件是否已进回收站（回显历史关联时用） */
   is_deleted?: boolean | null;
 }
 
 interface TaskFilePickerProps {
   open: boolean;
   onCancel: () => void;
-  /** 确认回调：返回选中文件（含显示名，便于调用方直接渲染标签） */
   onOk: (files: PickedFile[]) => void | Promise<void>;
-  /** 已关联的文件 ID：列表里置灰，避免重复关联 */
   excludeIds?: number[];
   confirmLoading?: boolean;
   title?: string;
@@ -54,9 +37,7 @@ const TaskFilePicker: React.FC<TaskFilePickerProps> = ({
   const [onlyStandard, setOnlyStandard] = useState(false);
   const [loading, setLoading] = useState(false);
   const [selected, setSelected] = useState<number[]>([]);
-  // 选中文件的显示名：跨页选择时，上一页的行不在当前 items 里，必须自己记住名字
   const [selectedNames, setSelectedNames] = useState<Record<number, string>>({});
-  // [新增 2026-11-05] 同理会记住扩展名（跨页后仍能判别 PDF）
   const [selectedExts, setSelectedExts] = useState<Record<number, string | null>>({});
 
   const load = useCallback(async (nextPage = page, nextSize = pageSize) => {
@@ -86,7 +67,6 @@ const TaskFilePicker: React.FC<TaskFilePickerProps> = ({
       setSelectedExts({});
       load(1, pageSize);
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open]);
 
   const columns: ColumnsType<DesignFileItem> = [
@@ -140,7 +120,6 @@ const TaskFilePicker: React.FC<TaskFilePickerProps> = ({
         name: selectedNames[id] || `文件 #${id}`,
         file_ext: selectedExts[id] ?? null,
       })))}
-      // [修复 2026-10-20] antd 5.25+ 用 destroyOnHidden 取代已废弃的 destroyOnHidden
       destroyOnHidden
     >
       <Space style={{ marginBottom: 12 }} wrap>
@@ -176,7 +155,6 @@ const TaskFilePicker: React.FC<TaskFilePickerProps> = ({
           onChange: (keys) => {
             const ids = keys as number[];
             setSelected(ids);
-            // 合并当前页的显示名（跨页选择时保留先前记录的名字）
             setSelectedNames((prev) => {
               const next: Record<number, string> = {};
               ids.forEach((id) => {

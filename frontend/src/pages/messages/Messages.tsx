@@ -1,21 +1,4 @@
-// Copyright (c) 2026 Jarrett Merrick Zhang (zjm20@vip.qq.com)
-// Licensed under the MIT License. See LICENSE file for details.
 
-/**
- * 站内信（统一消息中心）
- *
- * [新增 2026-09-11] 功能：
- * 1. 收件箱：按「全部 / 未读 / 星标 / 归档」筛选，支持关键字搜索、
- *    批量已读、批量星标、批量归档、批量删除；
- * 2. 发件箱：查看已发送的群发/私发消息，含收件人数、已读数与逐人明细；
- * 3. 写站内信：私发（选人）或群发（全员 / 按科室 / 按角色 / 按权限 / 指定人员），
- *    发送前可预览收件人数与名单；需 message.send / message.broadcast 权限；
- * 4. 标注：星标、归档。
- *
- * [调整 2026-10-20] 按需求下线「自定义标签」：移除标签筛选、打标签、标签管理入口。
- *
- * 数据来源：系统通知与人工消息已统一到站内信，顶栏铃铛展示的即未读站内信。
- */
 
 import React, { useCallback, useEffect, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
@@ -31,10 +14,8 @@ import PageContainer from '../../components/PageContainer';
 import PersonName from '../../components/PersonName';
 import PageHeader from '../../components/PageHeader';
 import RichTextEditor from '../../components/RichTextEditor';
-// [新增 2026-10-20] 正文实体链接渲染（科室/员工/工号/标识编号/制度自动变可点击）
 import MessageContent from '../../components/MessageContent';
 import { useAuth } from '../../contexts/AuthContext';
-// [新增 2026-09-15] 未读数全局 Provider：左侧菜单红点 / 顶栏铃铛 / 本页未读计数共用同一数据源
 import { useMessageUnread } from '../../contexts/MessageUnreadContext';
 import { hasPermission, PERM_MESSAGE_BROADCAST, PERM_MESSAGE_SEND } from '../../utils/permissions';
 import { getErrorMessage } from '../../utils/format';
@@ -52,14 +33,12 @@ const { useToken } = theme;
 
 const PAGE_SIZE = 10;
 
-/** 消息类型 → 展示标签 */
 const TYPE_META: Record<string, { label: string; color: string }> = {
   system: { label: '系统通知', color: 'blue' },
   broadcast: { label: '群发', color: 'purple' },
   direct: { label: '私发', color: 'green' },
 };
 
-/** 群发目标类型选项 */
 const TARGET_OPTIONS: { value: BroadcastTarget; label: string }[] = [
   { value: 'all', label: '全员' },
   { value: 'departments', label: '按科室' },
@@ -84,33 +63,24 @@ const Messages: React.FC = () => {
   const canBroadcast = hasPermission(user, PERM_MESSAGE_BROADCAST);
 
   const [tab, setTab] = useState<string>('inbox');
-  // ---- 收件箱 ----
   const [box, setBox] = useState<InboxBox>('all');
   const [keyword, setKeyword] = useState('');
   const [searchInput, setSearchInput] = useState('');
   const [page, setPage] = useState(1);
   const [items, setItems] = useState<MessageItem[]>([]);
   const [total, setTotal] = useState(0);
-  // [调整 2026-09-15] 未读数改用全局 Provider（与左侧「站内信」菜单红点、顶栏铃铛同源）：
-  // 本页加载收件箱 / 标记已读时写入的数字会同步反映到菜单红点与铃铛，避免三处口径不一致
   const { unread, setUnread } = useMessageUnread();
   const [loading, setLoading] = useState(false);
-  // [新增 2026-12-09] 收件箱加载失败态：原先只有一次性 toast，提示消失后页面
-  // 仍显示旧数据或空态，用户无法判断是否加载成功，也没有重试入口
   const [loadError, setLoadError] = useState('');
   const [selectedIds, setSelectedIds] = useState<number[]>([]);
-  // ---- 详情 ----
   const [detail, setDetail] = useState<MessageItem | null>(null);
   const [detailOpen, setDetailOpen] = useState(false);
-  // [新增 2026-10-20] 详情正文的实体链接候选（科室/员工/工号/标识编号/制度）
   const [detailLinks, setDetailLinks] = useState<msgApi.MessageLink[]>([]);
-  // ---- 发件箱 ----
   const [sentItems, setSentItems] = useState<SentItem[]>([]);
   const [sentTotal, setSentTotal] = useState(0);
   const [sentPage, setSentPage] = useState(1);
   const [sentLoading, setSentLoading] = useState(false);
   const [sentDetail, setSentDetail] = useState<SentDetail | null>(null);
-  // ---- 写站内信 ----
   const [composeType, setComposeType] = useState<'direct' | 'broadcast'>('direct');
   const [targetType, setTargetType] = useState<BroadcastTarget>('all');
   const [targetValues, setTargetValues] = useState<string[]>([]);
@@ -119,13 +89,10 @@ const Messages: React.FC = () => {
   const [content, setContent] = useState('');
   const [composeLoading, setComposeLoading] = useState(false);
   const [preview, setPreview] = useState<msgApi.RecipientPreview | null>(null);
-  // ---- 通讯录（选人用） ----
   const [dirUsers, setDirUsers] = useState<DirUser[]>([]);
   const [dirRoles, setDirRoles] = useState<DirRole[]>([]);
   const [dirPerms, setDirPerms] = useState<DirPerm[]>([]);
   const [dirDepts, setDirDepts] = useState<DirDept[]>([]);
-
-  // ==================== 数据加载 ====================
 
   const loadInbox = useCallback(async () => {
     setLoading(true);
@@ -163,7 +130,6 @@ const Messages: React.FC = () => {
   useEffect(() => { loadInbox(); }, [loadInbox]);
   useEffect(() => { if (tab === 'sent') loadSent(); }, [tab, loadSent]);
 
-  // [新增 2026-10-20] 正文实体链接候选：打开哪条消息就按需拉哪条的（后端已按权限过滤）
   useEffect(() => {
     if (!detailOpen || !detail?.id) {
       setDetailLinks([]);
@@ -176,19 +142,17 @@ const Messages: React.FC = () => {
     return () => { cancelled = true; };
   }, [detailOpen, detail?.id]);
 
-  // 从铃铛跳转过来时（/messages?id=xx）直接打开详情
   useEffect(() => {
     const id = Number(searchParams.get('id') || 0);
     if (id > 0) {
       msgApi.getMessageDetail(id)
         .then((m) => { setDetail(m); setDetailOpen(true); loadInbox(); })
-        .catch(() => { /* 忽略：可能已被删除 */ });
+        .catch(() => {  });
       searchParams.delete('id');
       setSearchParams(searchParams, { replace: true });
     }
   }, [searchParams, setSearchParams, loadInbox]);
 
-  // 选人数据（仅发送权限需要）
   useEffect(() => {
     if (!canSend) return;
     getUsers({ page: 1, page_size: 100 }).then((r) => setDirUsers(r.items)).catch(() => {});
@@ -199,8 +163,6 @@ const Messages: React.FC = () => {
     }).catch(() => {});
   }, [canSend]);
 
-  // ==================== 收件箱操作 ====================
-
   const openDetail = async (row: MessageItem) => {
     setDetail(row);
     setDetailOpen(true);
@@ -209,7 +171,7 @@ const Messages: React.FC = () => {
         await msgApi.markRead(row.id);
         setItems((prev) => prev.map((i) => (i.id === row.id ? { ...i, is_read: true } : i)));
         setUnread((u) => Math.max(0, u - 1));
-      } catch { /* 忽略 */ }
+      } catch {  }
     }
   };
 
@@ -275,10 +237,6 @@ const Messages: React.FC = () => {
     }
   };
 
-  // [删除 2026-10-20] handleSetTag / handleCreateTag / handleDeleteTag 随标签功能下线移除
-
-  // ==================== 发送 ====================
-
   const handlePreview = async () => {
     try {
       const data = await msgApi.previewRecipients(targetType, targetValues);
@@ -312,14 +270,11 @@ const Messages: React.FC = () => {
     }
   };
 
-  // ==================== 渲染 ====================
-
   const userOptions = dirUsers.map((u) => ({
     value: u.employee_id,
     label: `${u.name}（${u.employee_id}${u.department ? ' · ' + u.department : ''}）`,
   }));
 
-  /** 群发范围选择器（按 target_type 渲染不同数据源） */
   const broadcastValuePicker = () => {
     if (targetType === 'all') return <Text type="secondary">将发送给系统内全部启用账号</Text>;
     const common = { mode: 'multiple' as const, style: { width: '100%' }, placeholder: '请选择', value: targetValues, onChange: (v: string[]) => { setTargetValues(v); setPreview(null); } };
@@ -369,7 +324,6 @@ const Messages: React.FC = () => {
     },
     {
       title: '发送人', dataIndex: 'sender_name', width: 150,
-      // [调整 2026-12-11] 统一「姓名（工号）」，点击打开人员简介；系统消息仍显示「系统」
       render: (n: string | null, row: MessageItem) => (
         row.msg_type === 'system' && !row.sender_id
           ? <Text type="secondary">系统</Text>
@@ -445,7 +399,7 @@ const Messages: React.FC = () => {
 
   const inboxTab = (
     <Row gutter={[token.marginMD, token.marginMD]}>
-      {/* 左侧：分类（[调整 2026-10-20] 标签分组已下线，仅保留收件箱分类） */}
+      { }
       <Col xs={24} md={6}>
         <section className="panel">
           <div className="panel__head">
@@ -475,7 +429,7 @@ const Messages: React.FC = () => {
         </section>
       </Col>
 
-      {/* 右侧：列表 */}
+      { }
       <Col xs={24} md={18}>
         <section className="panel">
           <div className="panel__body">
@@ -501,7 +455,7 @@ const Messages: React.FC = () => {
             </Space>
           )}
 
-          {/* [新增 2026-12-09] 加载失败内联提示 + 重试（toast 消失后仍可见） */}
+          { }
           {loadError && (
             <Alert
               type="error"
@@ -652,7 +606,7 @@ const Messages: React.FC = () => {
         ]}
       />
 
-      {/* 收件详情 */}
+      { }
       <Drawer
         open={detailOpen}
         onClose={() => setDetailOpen(false)}
@@ -696,7 +650,7 @@ const Messages: React.FC = () => {
                 查看相关人员
               </Button>
             )}
-            {/* [新增 2026-09-11] 人员信息变更审核提醒：一键跳转到审核页并定位该条变更 */}
+            { }
             {detail.related_type === 'staff_change' && (
               <Space>
                 <Button
@@ -717,7 +671,7 @@ const Messages: React.FC = () => {
         )}
       </Drawer>
 
-      {/* 发件明细 */}
+      { }
       <Drawer
         open={!!sentDetail}
         onClose={() => setSentDetail(null)}
@@ -745,7 +699,7 @@ const Messages: React.FC = () => {
         )}
       </Drawer>
 
-      {/* [删除 2026-10-20] 标签管理弹窗随打标签功能下线移除 */}
+      { }
 
     </PageContainer>
   );

@@ -1,10 +1,4 @@
-// Copyright (c) 2026 Jarrett Merrick Zhang (zjm20@vip.qq.com)
-// Licensed under the MIT License. See LICENSE file for details.
 
-/**
- * 制度新增/编辑表单（含 RichTextEditor + 类别管理）。
- * [改进] useState → Ant Design Form，手写类别弹窗 → Modal
- */
 
 import React, { useEffect, useRef, useState } from 'react';
 import { useNavigate, useParams, useLocation } from 'react-router-dom';
@@ -17,11 +11,9 @@ import {
 import type { RegulationCategory, RegulationReviewStatus, RegulationSourceOption } from '../../types/regulation';
 import { getErrorMessage } from '../../utils/format';
 import RichTextEditor from '../../components/RichTextEditor';
-// [新增 2026-11-05] 关联 PDF 时不再要求富文本
 import { isPdfExt } from '../../utils/regulationFile';
 import PageContainer from '../../components/PageContainer';
 import PageHeader from '../../components/PageHeader';
-// [新增 2026-11-04] 制度关联文件管理中的制度设计文件（引用式，不复制）
 import TaskFilePicker from '../../components/TaskFilePicker';
 import type { PickedFile } from '../../components/TaskFilePicker';
 
@@ -29,13 +21,11 @@ const { Text } = Typography;
 
 const { useToken } = theme;
 
-/** 制度表单字段（与 Form.Item 对应，替代原先的 `values: any`） */
 interface RegulationFormValues {
   name: string;
   category_id?: number;
   version?: string;
   content?: string;
-  /** [新增 2026-11-05] 制度来源人工号（必填） */
   source_user_id: string;
 }
 
@@ -48,7 +38,6 @@ const RegulationForm: React.FC = () => {
   const { token } = useToken();
   const [form] = Form.useForm();
 
-  // [改进] 获取来源页面URL，用于返回按钮恢复原始状态
   const returnTo = (location.state as { returnTo?: string } | null)?.returnTo;
 
   const [categories, setCategories] = useState<RegulationCategory[]>([]);
@@ -57,23 +46,19 @@ const RegulationForm: React.FC = () => {
   const [newCatName, setNewCatName] = useState('');
   const [newCatCode, setNewCatCode] = useState('');
   const [catSaving, setCatSaving] = useState(false);
-  // [新增] 类别编辑态：editingCatId 控制哪一行正在编辑
   const [editingCatId, setEditingCatId] = useState<number | null>(null);
   const [editingCatName, setEditingCatName] = useState('');
   const [editingCatCode, setEditingCatCode] = useState('');
-  // [新增 2026-11-04] 关联的制度设计文件（保存时提交 file_ids）
   const [linkedFiles, setLinkedFiles] = useState<PickedFile[]>([]);
   const [filePickerOpen, setFilePickerOpen] = useState(false);
-  // [新增 2026-11-05] 制度来源人选项 + 当前制度的审核状态（待审核时禁止修改）
   const [sourceOptions, setSourceOptions] = useState<RegulationSourceOption[]>([]);
   const [sourceLoading, setSourceLoading] = useState(false);
   const [reviewStatus, setReviewStatus] = useState<RegulationReviewStatus | null>(null);
-  // 当前制度的来源人：选项列表未必包含它（超出首批 100 条），单独保留用于回显
   const [currentSource, setCurrentSource] = useState<RegulationSourceOption | null>(null);
   const sourceSearchTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const fetchCategories = async () => {
-    try { setCategories(await getCategories()); } catch { /* ignore */ }
+    try { setCategories(await getCategories()); } catch {  }
   };
 
   useEffect(() => { fetchCategories(); }, []);
@@ -83,7 +68,6 @@ const RegulationForm: React.FC = () => {
     try {
       setSourceOptions(await getRegulationSourceOptions(keyword));
     } catch {
-      // 下拉选项失败不阻断表单，用户仍可重试搜索
       setSourceOptions([]);
     } finally {
       setSourceLoading(false);
@@ -97,7 +81,6 @@ const RegulationForm: React.FC = () => {
     };
   }, []);
 
-  /** 搜索制度来源人：300ms 防抖，避免输入每个字都打一次接口 */
   const handleSourceSearch = (keyword: string) => {
     if (sourceSearchTimer.current) clearTimeout(sourceSearchTimer.current);
     sourceSearchTimer.current = setTimeout(() => { fetchSourceOptions(keyword.trim() || undefined); }, 300);
@@ -119,7 +102,6 @@ const RegulationForm: React.FC = () => {
           name: res.source_name || res.source_user_id,
           department: '',
         } : null);
-        // [新增 2026-11-04] 回显已关联的文件
         setLinkedFiles((res.files || []).map((row) => ({
           id: row.file_id,
           name: row.name || `文件 #${row.file_id}`,
@@ -138,7 +120,6 @@ const RegulationForm: React.FC = () => {
         category_id: values.category_id || null,
         version: values.version?.trim() || null,
         content: values.content?.trim() || null,
-        // [新增 2026-11-04] 覆盖式同步关联文件（空数组 = 清空关联）
         file_ids: linkedFiles.map((item) => item.id),
       };
       if (values.category_id) {
@@ -157,7 +138,6 @@ const RegulationForm: React.FC = () => {
     finally { setSaving(false); }
   };
 
-  // [新增 2026-11-05] 来源人下拉选项：合并「当前制度的来源人」，避免超出首批选项时回显成工号
   const sourceSelectOptions = (() => {
     const map = new Map(sourceOptions.map((item) => [item.employee_id, item]));
     if (currentSource && !map.has(currentSource.employee_id)) {
@@ -184,14 +164,12 @@ const RegulationForm: React.FC = () => {
     finally { setCatSaving(false); }
   };
 
-  // [新增] 开始编辑某个类别（名称+代码回填）
   const handleStartEditCategory = (cat: RegulationCategory) => {
     setEditingCatId(cat.id);
     setEditingCatName(cat.name);
     setEditingCatCode(cat.code || '');
   };
 
-  // [新增] 保存编辑的类别
   const handleSaveEditCategory = async (catId: number) => {
     if (!editingCatName.trim()) { message.warning('类别名称不能为空'); return; }
     if (!/^[A-Z]{3}$/.test(editingCatCode)) { message.warning('类别代码必须为3位大写英文字母'); return; }
@@ -207,13 +185,10 @@ const RegulationForm: React.FC = () => {
 
   const handleCancelEdit = () => setEditingCatId(null);
 
-  // [新增 2026-11-05] 是否已关联 PDF：有 PDF 时正文以 PDF 为准，富文本不再必填
-  // 回收站里的 PDF 不算（后端同样不计入），避免富文本被隐藏却又保存失败
   const hasPdf = linkedFiles.some(
     (item) => !item.is_deleted && (isPdfExt(item.file_ext) || isPdfExt(item.name)),
   );
 
-  /** 富文本是否为空（编辑器空内容常为 `<p><br></p>`，不能只看字符串长度） */
   const validateContent = (_: unknown, value?: string) => {
     const text = String(value || '').replace(/<[^>]*>/g, '').replace(/&nbsp;/g, ' ').trim();
     return text
@@ -229,7 +204,7 @@ const RegulationForm: React.FC = () => {
       />
 
       <Card>
-        {/* [新增 2026-11-05] 待审核制度不可修改：来源人确认通过后才解锁 */}
+        { }
         {reviewStatus === 'pending' && (
           <Alert
             type="warning"
@@ -268,7 +243,7 @@ const RegulationForm: React.FC = () => {
             </Form.Item>
           </Form.Item>
 
-          {/* [新增 2026-11-05] 制度来源人（必填）：新增后由其审核确认，确认通过才发布 */}
+          { }
           <Form.Item
             name="source_user_id"
             label="制度来源"
@@ -286,8 +261,8 @@ const RegulationForm: React.FC = () => {
             />
           </Form.Item>
 
-          {/* [移除] 版本号由后端自动生成（V{次数}_{类别代码}_{年月日}），前端不再手动输入 */}
-          {/* [新增 2026-11-05] 有 PDF 时以 PDF 为准，不再要求/展示富文本；无 PDF 时富文本必填 */}
+          { }
+          { }
           {hasPdf ? (
             <Alert
               type="info"
@@ -302,7 +277,7 @@ const RegulationForm: React.FC = () => {
             </Form.Item>
           )}
 
-          {/* [新增 2026-11-04] 关联制度设计文件：从文件管理里引用，磁盘不复制 */}
+          { }
           <Form.Item label="关联制度文件">
             <Space direction="vertical" style={{ width: '100%' }} size={8}>
               <Button icon={<LinkOutlined />} onClick={() => setFilePickerOpen(true)}>
@@ -351,7 +326,7 @@ const RegulationForm: React.FC = () => {
         </Form>
       </Card>
 
-      {/* [新增 2026-11-04] 文件库选择器：复用协作需求的关联文件选择组件 */}
+      { }
       <TaskFilePicker
         open={filePickerOpen}
         title="从文件管理关联制度文件"
@@ -363,7 +338,7 @@ const RegulationForm: React.FC = () => {
         }}
       />
 
-      {/* 类别管理弹窗：新增（名称+代码）+ 列表（编辑/删除） */}
+      { }
       <Modal
         open={showCatModal}
         title="管理制度类别"
@@ -371,7 +346,7 @@ const RegulationForm: React.FC = () => {
         footer={null}
         width={520}
       >
-        {/* 新增区 */}
+        { }
         <Space style={{ width: '100%', marginBottom: 12 }}>
           <Input placeholder="类别名称" value={newCatName} onChange={e => setNewCatName(e.target.value)} style={{ width: 180 }} />
           <Input
@@ -385,7 +360,7 @@ const RegulationForm: React.FC = () => {
           <Button type="primary" onClick={handleAddCategory} loading={catSaving}>添加</Button>
         </Space>
 
-        {/* 列表区 */}
+        { }
         {categories.length === 0 ? (
           <div style={{ color: token.colorTextQuaternary, fontSize: token.fontSizeSM, textAlign: 'center', padding: 16 }}>暂无类别，请添加</div>
         ) : (

@@ -1,13 +1,4 @@
-// Copyright (c) 2026 Jarrett Merrick Zhang (zjm20@vip.qq.com)
-// Licensed under the MIT License. See LICENSE file for details.
 
-/**
- * 系统设置页：单位 Logo 与单位名称（中/英）维护。
- *
- * - 保存后通过 BrandingProvider.refresh() 全局立即生效（登录页、导航栏、工作台、标题与 favicon）；
- * - 未配置时回退内置默认 Logo/文案，行为与改造前一致；
- * - 无 system.config 权限时页面只读（禁用输入与操作按钮）。
- */
 import React, { useEffect, useState } from 'react';
 import {
   App, Button, Col, Divider, Form, Input, Row, Space, Tag, Typography, Upload, theme,
@@ -22,12 +13,11 @@ import { hasPermission, PERM_SYSTEM_CONFIG } from '../../utils/permissions';
 import { getErrorMessage } from '../../utils/format';
 import PageContainer from '../../components/PageContainer';
 import PageHeader from '../../components/PageHeader';
-import BrandLogo from '../../components/BrandLogo'; // [调整 2026-09-10] 统一 Logo：高度固定、宽度等比
+import BrandLogo from '../../components/BrandLogo'; 
 
 const { Text, Title } = Typography;
 const { useToken } = theme;
 
-// 与后端 branding_service 的约束保持一致
 const LOGO_MAX_MB = 2;
 const LOGO_MIN_EDGE = 64;
 const LOGO_MIME = ['image/png', 'image/jpeg', 'image/webp'];
@@ -36,11 +26,9 @@ interface NameFormValues {
   org_name_cn: string;
   org_name_en: string;
   system_name: string;
-  // [新增 2026-09-12] 宣传标语（显示在登录页与已登录页面底部，整串可编辑）
   org_slogan: string;
 }
 
-/** 读取图片真实尺寸（解码后校验最小边） */
 const probeImageSize = (file: File): Promise<{ width: number; height: number }> =>
   new Promise((resolve, reject) => {
     const url = URL.createObjectURL(file);
@@ -69,7 +57,6 @@ const SystemSettings: React.FC = () => {
 
   const canEdit = hasPermission(user, PERM_SYSTEM_CONFIG);
 
-  // 品牌配置加载/刷新后回填表单
   useEffect(() => {
     form.setFieldsValue({
       org_name_cn: branding.raw?.org_name_cn ?? '',
@@ -79,7 +66,6 @@ const SystemSettings: React.FC = () => {
     });
   }, [branding.raw, form]);
 
-  /** 上传前置校验：类型 / 大小 / 最小边 */
   const beforeUpload: UploadProps['beforeUpload'] = async (file) => {
     if (!canEdit) return Upload.LIST_IGNORE;
     if (!LOGO_MIME.includes(file.type)) {
@@ -114,7 +100,6 @@ const SystemSettings: React.FC = () => {
     return Upload.LIST_IGNORE;
   };
 
-  /** 重置为内置默认 Logo */
   const handleReset = () => {
     modal.confirm({
       title: '确定重置为单位默认 Logo 吗？',
@@ -136,7 +121,6 @@ const SystemSettings: React.FC = () => {
     });
   };
 
-  /** 保存单位名称、系统名称与宣传标语 */
   const handleSaveNames = async () => {
     const values = await form.validateFields();
     setSavingNames(true);
@@ -144,7 +128,6 @@ const SystemSettings: React.FC = () => {
       await updateSystemConfig('org_name_cn', values.org_name_cn ?? '');
       await updateSystemConfig('org_name_en', values.org_name_en ?? '');
       await updateSystemConfig('system_name', values.system_name ?? '');
-      // [新增 2026-09-12] 宣传标语：清空即隐藏，前端不再渲染该区域
       await updateSystemConfig('org_slogan', values.org_slogan ?? '');
       await branding.refresh();
       message.success('名称与标语已保存，全站已生效');
@@ -155,7 +138,6 @@ const SystemSettings: React.FC = () => {
     }
   };
 
-  // [调整 2026-09-10] 预览口径与实际展示一致：高度固定 72px，宽度按 Logo 原始比例伸缩
   const logoPreview = <BrandLogo height={72} style={{ maxWidth: '100%' }} />;
 
   const checkerBoard: React.CSSProperties = {
@@ -175,7 +157,7 @@ const SystemSettings: React.FC = () => {
     <PageContainer>
       <PageHeader title="单位设置" />
 
-      {/* [调整 2026-12-11] 说明文字降为页头下方一行弱化提示：不再单独占一个灰色段落 */}
+      { }
       <p className="page-hint">
         维护单位 Logo 与单位名称，保存后统一应用于登录页、导航栏、工作台以及浏览器标题与页签图标。
         <Tag color={canEdit ? 'green' : 'default'} style={{ marginLeft: 8 }}>
@@ -184,7 +166,7 @@ const SystemSettings: React.FC = () => {
       </p>
 
       <Row gutter={[token.marginMD, token.marginMD]}>
-        {/* 单位 Logo */}
+        { }
         <Col xs={24} lg={12}>
           <section className="panel" style={{ height: '100%' }}>
             <div className="panel__head">
@@ -226,7 +208,7 @@ const SystemSettings: React.FC = () => {
           </section>
         </Col>
 
-        {/* 单位名称 */}
+        { }
         <Col xs={24} lg={12}>
           <section className="panel" style={{ height: '100%' }}>
             <div className="panel__head">
@@ -257,7 +239,7 @@ const SystemSettings: React.FC = () => {
               >
                 <Input placeholder="例如：XX医院信息管理系统" maxLength={100} showCount allowClear />
               </Form.Item>
-              {/* [新增 2026-09-12] 宣传标语：登录页与已登录页面底部展示，整串可编辑 */}
+              { }
               <Form.Item
                 label="宣传标语（Slogan）"
                 name="org_slogan"
@@ -299,7 +281,7 @@ const SystemSettings: React.FC = () => {
         </Col>
       </Row>
 
-      {/* 全局效果预览 */}
+      { }
       <section className="panel" style={{ marginTop: 0 }}>
         <div className="panel__head">
           <span className="panel__title">全局效果预览</span>
@@ -314,14 +296,12 @@ const SystemSettings: React.FC = () => {
                 padding: token.paddingLG,
                 borderRadius: token.borderRadiusLG,
                 textAlign: 'center',
-                /* [改造 2026-12-11] 预览与现在的登录页对齐：白卡 + 发丝线 + 无阴影，
-                   不再引用已经删除的新拟物变量 */
                 background: 'var(--bg-surface)',
                 border: '1px solid var(--line-soft)',
                 color: 'var(--text-1)',
               }}
             >
-              {/* [调整 2026-09-10] 与登录页保持一致：高度固定 64px，宽度随 Logo 比例伸缩 */}
+              { }
               <div
                 style={{
                   height: 64, width: 'fit-content', maxWidth: '100%', padding: '0 16px',
@@ -332,8 +312,7 @@ const SystemSettings: React.FC = () => {
               >
                 <BrandLogo height={40} />
               </div>
-              {/* [统一方案 2026-09-19] 字重 700 → 600：方案规定字重上限为 Semibold(600)，
-              700 在中文黑体下会显得过重、与其它页面的标题不一致。 */}
+              { }
           <Title level={4} style={{ color: 'var(--text-1)', margin: 0, fontWeight: 600 }}>
                 {branding.orgNameCn}
               </Title>
@@ -341,7 +320,7 @@ const SystemSettings: React.FC = () => {
               <Text style={{ color: 'var(--text-3)', fontSize: token.fontSizeSM, display: 'block', marginTop: 6 }}>
                 {branding.orgNameEn}
               </Text>
-              {/* [新增 2026-09-12] 标语预览：与实际登录页一致，标语位于页面最底部 */}
+              { }
               {branding.slogan && (
                 <div
                   style={{
@@ -372,12 +351,11 @@ const SystemSettings: React.FC = () => {
                 background: 'var(--bg-chrome)',
               }}
             >
-              {/* [调整 2026-09-10] 与导航栏保持一致：高度固定 34px，宽度随 Logo 比例伸缩 */}
+              { }
               <div
                 style={{
                   height: 34, minWidth: 34, width: 'fit-content', maxWidth: 140,
                   borderRadius: 10, overflow: 'hidden', padding: '0 6px',
-                  /* [改造 2026-12-11] 去掉旧品牌渐变色块：Logo 直接落在页头底色上 */
                   background: 'transparent',
                   display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0,
                 }}

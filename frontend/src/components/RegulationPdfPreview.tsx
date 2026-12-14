@@ -1,13 +1,4 @@
-// Copyright (c) 2026 Jarrett Merrick Zhang (zjm20@vip.qq.com)
-// Licensed under the MIT License. See LICENSE file for details.
 
-/**
- * [新增 2026-11-05] 制度 PDF 在线预览弹窗
- *
- * 上墙制度页与制度详情页共用：以 blob 取回 PDF（携带 Bearer 令牌，
- * 不能用静态直链绕过鉴权），再交给浏览器内置阅读器内嵌展示。
- * 关闭弹窗即 revokeObjectURL，避免大文件长期占用内存。
- */
 
 import React, { useEffect, useState } from 'react';
 import { Alert, Modal, Spin } from 'antd';

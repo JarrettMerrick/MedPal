@@ -1,15 +1,9 @@
-// [新增 2026-09-09] 维修记录页（标识标记下方菜单）：
-// 查看全部标识的全部维修记录，支持关键词/日期范围/维修部门/供应商/状态筛选；
-// 导出前弹窗确认筛选范围（条数），可导出 Excel / CSV；维修前后照片缩略图可点击放大对比
 import React, { useCallback, useEffect, useState } from 'react';
-// 别名导入：本文件另有一个同名的业务函数（带鉴权发起请求后下载），
-// 公共工具冲突，故用别名引用（见下方 downloadBlob 的说明）。
 import { downloadBlob as downloadBlobCore } from '../../utils/fileUtils';
 import {
   Table, Button, Input, Select, DatePicker, Space, Tag, Modal, message, Image, Spin,
   Drawer, Descriptions, Divider, Typography,
 } from 'antd';
-// [新增 2026-09-14] 标识编码跳转标识详情
 import { Link } from 'react-router-dom';
 import { SearchOutlined, ReloadOutlined, FileExcelOutlined, FileTextOutlined } from '@ant-design/icons';
 import type { Dayjs } from 'dayjs';
@@ -24,42 +18,21 @@ import { getOriginalUrl } from '../../utils/imageUtils';
 import PageContainer from '../../components/PageContainer';
 import PageHeader from '../../components/PageHeader';
 import { formatDateTimeStandard } from '../../utils/time';
-// [新增 2026-12-11] 巡检提交人按「姓名（工号）」展示
 import { formatPersonLabel } from '../../utils/person';
 
 const { RangePicker } = DatePicker;
 const { Text } = Typography;
 
-/**
- * 带鉴权下载二进制流（导出接口返回文件流）。
- *
- * [修正 2026-09-22] 原先此处又写了一份自己的 Blob 下载实现 —— 全项目共有三份
- * （另两份在 utils/fileUtils 与 api/data）。三份写法**并不完全一致**，这正是
- * `api/audit.ts` 那份"少了一行 appendChild 导致 Firefox 下点了没反应"的成因。
- *
- * 现在只保留本函数的**业务部分**（携带 Bearer 令牌发起请求），
- * 把"生成并触发下载"这一步交给公共工具 downloadBlob —— 该工具的注释里写明了
- * 必须挂载到 DOM、以及 revoke 必须放在 click 之后的原因。
- *
- * 说明：本函数名保持不变（它描述的是"带鉴权的下载"这一业务动作，与公共工具
- * 的纯"触发下载"职责不同），因此无需改动任何调用点；公共工具以别名导入以免重名。
- */
 async function downloadBlob(url: string, filename: string): Promise<void> {
   const response = await api.get(url.replace(/^\/api/, ''), { responseType: 'blob' });
   downloadBlobCore(response.data as Blob, filename);
 }
 
-// [修复 2026-09-19] 接入维修操作按钮。
-// 历史原因：「标识预警」页下线时，其维修能力（发起维修 / 完成维修）约定并入本页，
-// 共用组件 SignageRepairActions 也已建好，但**接入代码漏了** ——
-// 结果是本项目任何页面都无法执行维修操作（无「标识维修」/「完成维修」按钮），
-// 用户既发不起维修、也无法把「维修处理中」的记录更新为「已完成」。
 import {
   useSignageRepairActions,
   SignageRepairButton,
   SignageCompleteButton,
 } from '../../components/SignageRepairActions';
-// [新增 2026-10-20] 维修操作成功后同步刷新左侧「标识维修」菜单红点（否则要等下一轮轮询才消失）
 import { useSignageRepairBadge } from '../../contexts/SignageRepairBadgeContext';
 
 const RepairRecords: React.FC = () => {
@@ -70,7 +43,6 @@ const RepairRecords: React.FC = () => {
   const [pageSize, setPageSize] = useState(20);
   const [suppliers, setSuppliers] = useState<Supplier[]>([]);
 
-  // 筛选条件
   const [keyword, setKeyword] = useState('');
   const [range, setRange] = useState<[Dayjs, Dayjs] | null>(null);
   const [party, setParty] = useState<'vendor' | 'engineering' | undefined>();
@@ -78,14 +50,12 @@ const RepairRecords: React.FC = () => {
   const [status, setStatus] = useState<'in_progress' | 'completed' | undefined>();
   const [exporting, setExporting] = useState(false);
   const [exportModal, setExportModal] = useState<{ open: boolean; format: 'xlsx' | 'csv' | null }>({ open: false, format: null });
-  // [新增 2026-10-20] 详情抽屉：列表只保留关键列，其余字段与前后照片都放到详情里看
   const [detail, setDetail] = useState<SignageRepairListItem | null>(null);
 
   useEffect(() => {
     getActiveSuppliers().then(setSuppliers).catch(() => setSuppliers([]));
   }, []);
 
-  // 组装当前筛选参数（列表与导出共用同一口径）
   const buildParams = useCallback((): RepairListParams => ({
     keyword: keyword.trim() || undefined,
     start_date: range?.[0]?.format('YYYY-MM-DD'),
@@ -121,7 +91,6 @@ const RepairRecords: React.FC = () => {
     setPage(1);
   };
 
-  // 导出：先按筛选条件取总数，弹窗确认范围后下载
   const openExportModal = (format: 'xlsx' | 'csv') => {
     setExportModal({ open: true, format });
   };
@@ -151,30 +120,18 @@ const RepairRecords: React.FC = () => {
     }
   };
 
-  // [修复 2026-09-19] 维修操作：发起 / 完成维修成功后都刷新列表。
-  // openRepair 打开「发起维修」弹窗（选择维修方、供应商、OA 单号）；
-  // openComplete 打开「完成维修」弹窗（可附维修后照片）；modals 需在页面中渲染。
-  // [新增 2026-10-20] 菜单红点与列表同源：发起 / 完成维修后立刻重算待办数量
   const { refresh: refreshRepairBadge } = useSignageRepairBadge();
   const { openRepair, openComplete, modals, submitting } = useSignageRepairActions({
-    // [调整 2026-10-20] 操作成功后关闭详情抽屉：该行状态已变化，继续停留在旧快照上会误导
     onStarted: () => { fetchList(); refreshRepairBadge(); setDetail(null); },
     onCompleted: () => { fetchList(); refreshRepairBadge(); setDetail(null); },
   });
 
   const columns = [
     {
-      // [调整 2026-10-20] 列表精简：编码改为纯文本，跳转标识详情放到「查看详情」抽屉里
       title: '标识编码', dataIndex: 'code', key: 'code', width: 140,
       render: (code?: string) => code || '-',
     },
-    // [调整 2026-09-19] 「标识名称」与「位置」去掉固定宽度，改为**自适应 + 允许换行**。
-    // 本表原 11 列全部定宽（合计 1510px），没有任何列能伸缩 —— 容器不足时必然横向滚动。
-    // 这两列是全表最长的文本列，让它们吸收/让出空间后，表格总宽可随容器收缩：
-    // 宽屏各自展开、窄屏折行（不再截断，用户能看到完整名称与位置）。
     {
-      // [调整 2026-10-20] 名称 / 位置改为固定宽度 + 单行截断（完整内容见 tooltip 与详情抽屉），
-      // 避免按内容撑宽表格导致横向滚动
       title: '标识名称', dataIndex: 'name', key: 'name', width: 170,
       render: (name?: string) => (
         <Text ellipsis={{ tooltip: name }}>{name || '-'}</Text>
@@ -189,14 +146,11 @@ const RepairRecords: React.FC = () => {
     },
     {
       title: '维修部门', dataIndex: 'party_label', key: 'party_label', width: 130,
-      // 待维修行尚未决定维修方，party_label 为空，显示「-」而不是空白单元格
       render: (v: string | undefined, r: SignageRepairListItem) => (
         v ? <span>{v}{r.supplier_name ? `（${r.supplier_name}）` : ''}</span> : <Text type="secondary">-</Text>
       ),
     },
     {
-      // [调整 2026-10-20] 统一「维修前照片」口径：后端已把异常提交 / 巡检照片合并进
-      // repair_photo_before，这里保留一次回退兜底，历史数据同样可见
       title: '维修前照片', key: 'before', width: 90, align: 'center' as const,
       render: (_: unknown, r: SignageRepairListItem) => {
         const photo = r.repair_photo_before || r.inspection_photo;
@@ -214,8 +168,6 @@ const RepairRecords: React.FC = () => {
         );
       },
     },
-    // [调整 2026-10-20] 维修后照片 / 发起 / 完成 / 时长 移到「查看详情」抽屉，
-    // 列表只保留用户要求的字段，避免 11 列横向拥挤。
     {
       title: '状态', dataIndex: 'status_label', key: 'status', width: 100,
       render: (v: string, r: SignageRepairListItem) => (
@@ -223,7 +175,7 @@ const RepairRecords: React.FC = () => {
           <Tag color={r.status === 'completed' ? 'green' : 'processing'} style={{ marginInlineEnd: 0 }}>
             {v}
           </Tag>
-          {/* [新增 2026-10-20] 待维修行补充损坏等级（原在标识状态列，列表精简后并入状态） */}
+          { }
           {r.status === 'pending' && r.signage_status_label && (
             <Text type="secondary" style={{ fontSize: 12 }}>{r.signage_status_label}</Text>
           )}
@@ -231,16 +183,10 @@ const RepairRecords: React.FC = () => {
       ),
     },
     {
-      // [调整 2026-10-20] 操作列统一为「维修 / 完成维修」+「查看详情」：
-      //   pending      → 标识维修（发起）
-      //   in_progress  → 完成维修
-      //   completed    → 仅查看详情
-      // 其余字段（OA 单号、发起/完成人、时长、维修后照片等）都收进详情抽屉。
       title: '操作', key: 'actions', width: 180,
       render: (_: unknown, r: SignageRepairListItem) => (
         <Space size={4}>
           {r.status === 'pending' && (
-            // 待维修行的 id 由后端复用**标识 id**，发起维修优先用 signage_id
             <SignageRepairButton
               onClick={() => openRepair({
                 signage_id: r.signage_id || r.id,
@@ -267,7 +213,6 @@ const RepairRecords: React.FC = () => {
     },
   ];
 
-  /** 时间 + 操作人（优先姓名，回退工号）；详情抽屉用 */
   const personTime = (time?: string, name?: string, id?: string) => {
     if (!time) return '-';
     const who = name || id;
@@ -342,14 +287,8 @@ const RepairRecords: React.FC = () => {
         <Table
           columns={columns}
           dataSource={items}
-          // [修复 2026-09-19] rowKey 由 "id" 改为「状态 + id」的复合键：
-          // 本列表混排两类数据 —— 「待维修」行（pending）的 id 由后端复用**标识 id**，
-          // 而维修记录行的 id 是**维修记录 id**，两者取值空间重叠，
-          // 只用 id 作 key 会出现重复键，导致行复用错乱（勾选/展开错位）。
           rowKey={(r) => `${r.status}-${r.id}`}
           loading={loading}
-          // [调整 2026-10-20] 固定列宽布局：列宽合计 990px < 容器可用宽度，
-          // 不再使用 max-content（会按最长位置文本撑宽）；长文本统一单行截断 + tooltip。
           tableLayout="fixed"
           pagination={{
             current: page, pageSize, total,
@@ -360,8 +299,7 @@ const RepairRecords: React.FC = () => {
         </div>
       </section>
 
-      {/* [新增 2026-10-20] 维修详情抽屉：列表未展示的字段（分类 / OA 单号 / 发起与完成人 /
-          时长 / 维修后照片等）集中在这里；抽屉头部同样提供发起 / 完成维修入口 */}
+      { }
       <Drawer
         title={detail ? `维修详情 · ${detail.code || ''}` : '维修详情'}
         open={!!detail}
@@ -395,7 +333,7 @@ const RepairRecords: React.FC = () => {
       >
         {detail && (
           <>
-            {/* [修复 2026-10-20] antd 5 已废弃 labelStyle，改用 styles.label 消除控制台告警 */}
+            { }
             <Descriptions column={1} bordered size="small" styles={{ label: { width: 110 } }}>
               <Descriptions.Item label="标识编码">{detail.code || '-'}</Descriptions.Item>
               <Descriptions.Item label="标识名称">{detail.name || '-'}</Descriptions.Item>
@@ -428,8 +366,7 @@ const RepairRecords: React.FC = () => {
               </Descriptions.Item>
             </Descriptions>
 
-            {/* [调整 2026-10-20] 「维修前照片」与异常提交 / 巡检照片合并展示：
-                两者在实际工作中用途一致（损坏现场佐证），后端已统一取值，这里只补来源说明。 */}
+            { }
             <Divider orientation="left" plain>维修前照片</Divider>
             {detail.repair_photo_before ? (
               <>
@@ -470,11 +407,10 @@ const RepairRecords: React.FC = () => {
         )}
       </Drawer>
 
-      {/* [修复 2026-09-19] 渲染维修操作弹窗（完成维修 / 照片上传）——
-          必须挂载在页面中，否则点击操作列的按钮不会有任何反应 */}
+      { }
       {modals}
 
-      {/* 导出确认弹窗：展示当前筛选范围与条数 */}
+      { }
       <Modal
         title="确认导出范围"
         open={exportModal.open}

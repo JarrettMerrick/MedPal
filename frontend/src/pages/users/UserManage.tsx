@@ -1,10 +1,4 @@
-// Copyright (c) 2026 Jarrett Merrick Zhang (zjm20@vip.qq.com)
-// Licensed under the MIT License. See LICENSE file for details.
 
-/**
- * 用户管理页（卡片式 + 编辑/科室关联 Modal），含批量创建 + 科室权限树。
- * [改进] 手写 card/modal/input/select → Card/Modal/Input/Select/Button/Pagination
- */
 
 import React, { useCallback, useEffect, useState } from 'react';
 import { usePageParams } from '../../hooks/usePageParams';
@@ -18,7 +12,6 @@ import { getAllRoles } from '../../api/roles';
 import { getUserDepartmentScope, updateUserDepartmentScope } from '../../api/userDepartmentScope';
 import type { UserItem } from '../../types/user';
 import type { RoleOption } from '../../types/role';
-// [修复 2026-09-02] P3: 导入统一错误处理函数
 import { getErrorMessage } from '../../utils/format';
 import { getRoleLabel } from '../../utils/roles';
 import DepartmentTreeSelect from '../../components/DepartmentTreeSelect';
@@ -30,7 +23,6 @@ const { Text, Title } = Typography;
 const { useToken } = theme;
 const DEFAULT_PAGE_SIZE = 12;
 
-// [改进] 角色徽章改用 antd Tag 语义色（替代硬编码 hex）
 function getRoleTagColor(role: string): string {
   const map: Record<string, string> = {
     admin_manager: 'red',
@@ -43,7 +35,6 @@ function getRoleTagColor(role: string): string {
 const UserManage: React.FC = () => {
   const { message, modal } = App.useApp();
   const { token } = useToken();
-  // 列表
   const [users, setUsers] = useState<UserItem[]>([]);
   const [total, setTotal] = useState(0);
   const [loading, setLoading] = useState(false);
@@ -62,7 +53,6 @@ const UserManage: React.FC = () => {
   const roleFilter = params.role;
   const hasProfileFilter = params.has_profile;
 
-  // 使用 useCompositionInput 处理 IME 输入
   const {
     value: searchInputValue,
     handleChange: handleSearchChange,
@@ -70,33 +60,26 @@ const UserManage: React.FC = () => {
     handleCompositionEnd,
   } = useCompositionInput(search, (v) => setParam('search', v));
 
-  // 用户表单
   const [showUserForm, setShowUserForm] = useState(false);
   const [editUser, setEditUser] = useState<UserItem | null>(null);
   const [formSaving, setFormSaving] = useState(false);
-  // 批量创建
   const [batchLoading, setBatchLoading] = useState(false);
   const [batchResult, setBatchResult] = useState<{ created: number; skipped: number } | null>(null);
-  // 科室权限
   const [showDeptScope, setShowDeptScope] = useState(false);
   const [scopeUser, setScopeUser] = useState<UserItem | null>(null);
   const [deptScopeLoading, setDeptScopeLoading] = useState(false);
   const [deptScopeSelectedIds, setDeptScopeSelectedIds] = useState<number[]>([]);
-  // 基础数据
   const [departments, setDepartments] = useState<{ id: number; name: string; category: string }[]>([]);
   const [roles, setRoles] = useState<RoleOption[]>([]);
 
-  // [调整 2026-10-17] 多角色：role_ids 是真正的授权来源，role/role_id 只保留第一个作为主角色镜像
   const [userForm, setUserForm] = useState({
     employee_id: '', name: '', role: 'employee',
     role_id: '' as string | number,
     role_ids: [] as number[],
     department: '', user_type: 'admin_user',
   });
-  // [新增] 是否勾选"同步到人员管理"
   const [syncToStaff, setSyncToStaff] = useState(false);
 
-  // [改进 2026-11-30] useCallback 包裹：供 useEffect 作为依赖，稳定引用避免每次渲染重复请求
   const fetchUsers = useCallback(async () => {
     setLoading(true);
     try { const res = await getUsers({ page, page_size: pageSize, search: search || undefined, role: roleFilter || undefined, has_profile: hasProfileFilter || undefined }); setUsers(res.items); setTotal(res.total); }
@@ -109,7 +92,6 @@ const UserManage: React.FC = () => {
 
   const openCreateUser = () => {
     setEditUser(null);
-    // 新建默认选中「普通员工」，与后端 UserCreate.role 的默认值保持一致
     const defaultRole = roles.find(r => r.name === 'employee');
     setUserForm({
       employee_id: '', name: '', role: 'employee',
@@ -123,7 +105,6 @@ const UserManage: React.FC = () => {
 
   const openEditUser = (u: UserItem) => {
     setEditUser(u);
-    // [调整 2026-10-17] 回填全部角色；roles 缺失（旧接口/旧缓存）时退回主角色
     const roleIds = (u.roles && u.roles.length)
       ? u.roles.map(r => r.id)
       : (roles.find(r => r.name === u.role)?.id ? [roles.find(r => r.name === u.role)!.id] : []);
@@ -139,7 +120,6 @@ const UserManage: React.FC = () => {
   const handleUserSubmit = async () => {
     setFormSaving(true);
     try {
-      // [调整 2026-10-17] 多角色：至少一个角色；第一个同步为主角色，兼容仍按单角色取值的旧逻辑
       if (!userForm.role_ids.length) {
         message.warning('请至少为该账号选择一个角色');
         setFormSaving(false);
@@ -156,7 +136,6 @@ const UserManage: React.FC = () => {
       if (editUser) await updateUser(editUser.employee_id, payload);
       else {
         await createUser(payload);
-        // [新增] 勾选"同步到人员管理"时，创建对应的 staff 记录
         if (syncToStaff) {
           try {
             await createStaff({
@@ -168,7 +147,7 @@ const UserManage: React.FC = () => {
               expertise_short: '', expertise_standard: '',
               social_appointments: '', honors: '', remarks: '',
             });
-          } catch { /* 人员创建失败不阻断主流程 */ }
+          } catch {  }
         }
       }
       setShowUserForm(false); fetchUsers();
@@ -182,10 +161,6 @@ const UserManage: React.FC = () => {
       onOk: async () => {
         try {
           const res = await resetPassword(id);
-          // [修复] 新密码由服务端随机生成，必须展示真实返回值。
-          // 原先前端硬编码提示 "123456"，与库里实际写入的随机强口令不符，
-          // 导致管理员把错误密码告知使用者、用户始终无法登录。
-          // 用 App 实例而非静态 Modal.success，避免 antd 的 context 警告
           modal.success({
             title: '密码已重置',
             content: (
@@ -209,8 +184,6 @@ const UserManage: React.FC = () => {
     catch (err: unknown) { message.error(getErrorMessage(err)); }
   };
 
-  // [移除 2026-11-30] handleTogglePortal：MFRP 外网协作站下线，外网账号映射功能已移除。
-
   const handleDeleteUser = (u: UserItem) => {
     modal.confirm({
       title: `确定要删除用户 ${u.name}（${u.employee_id}）吗？`,
@@ -227,7 +200,6 @@ const UserManage: React.FC = () => {
     finally { setBatchLoading(false); }
   };
 
-  // 科室权限
   const openDeptScope = async (u: UserItem) => {
     setScopeUser(u); setShowDeptScope(true); setDeptScopeLoading(true);
     try { const res = await getUserDepartmentScope(u.employee_id); setDeptScopeSelectedIds(res.items.map(i => i.department_id)); }
@@ -257,7 +229,6 @@ const UserManage: React.FC = () => {
       <div className="filters">
         <Space.Compact style={{ width: '100%', maxWidth: 720 }}>
           <Input
-            // [修复 2026-09-05] 补充 id：消除「表单元素缺少 id/name」可访问性告警
             id="user-search"
             placeholder="搜索工号或姓名..."
             value={searchInputValue} 
@@ -282,9 +253,7 @@ const UserManage: React.FC = () => {
           <Row gutter={[token.marginMD, token.marginMD]}>
             {users.map(u => (
               <Col key={u.employee_id} xs={24} sm={12} lg={8} xl={6}>
-                {/* [调整 2026-12-11] 去掉卡片顶部的 3px 角色色条：
-                    一页二十几张卡片各带一条彩线，是页面最吵的元素；
-                    角色由卡内的角色标签表达，颜色只保留在标签上 */}
+                { }
                 <Card hoverable size="small"
                   actions={[
                     <Button type="text" size="small" icon={<EditOutlined />} onClick={() => openEditUser(u)} key="edit">编辑</Button>,
@@ -294,7 +263,7 @@ const UserManage: React.FC = () => {
                 >
                   <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between' }}>
                     <PersonName name={u.name} employeeId={u.employee_id} />
-                    {/* [调整 2026-10-17] 多角色：逐个展示角色标签，避免只显示主角色 */}
+                    { }
                     <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4, justifyContent: 'flex-end' }}>
                       {(u.roles && u.roles.length
                         ? u.roles
@@ -306,22 +275,19 @@ const UserManage: React.FC = () => {
                       ))}
                     </div>
                   </div>
-                  {/* [调整 2026-12-11] 工号已并入姓名，此处不再重复 */}
+                  { }
 
                   <Space size={token.marginXS} style={{ marginTop: token.marginXS }} wrap>
                     {u.department && <Tag>{u.department}</Tag>}
                     <Tag>{u.user_type === 'doctor' ? '医生' : u.user_type === 'nurse' ? '护士' : '管理员'}</Tag>
                     <Tag color={u.is_active ? 'green' : 'red'}>{u.is_active ? '启用' : '禁用'}</Tag>
                   </Space>
-                  {/* [移除 2026-11-30] 「外网账号」映射开关：MFRP 外网协作站已下线 */}
+                  { }
                   <div style={{ display: 'flex', gap: token.marginXS, marginTop: token.marginSM }}>
-                    {/* [新增 2026-09-10] 系统须始终保留至少一个超级管理员：
-                        最后一个超级管理员不允许被禁用（仍可保持启用）与删除。
-                        用 span 包裹以免 disabled 按钮无法触发 Tooltip 提示。 */}
+                    { }
                     <Tooltip title={u.is_last_super_admin && u.is_active ? '系统须保留至少一个超级管理员，不可禁用' : undefined}>
                       <span style={{ display: 'inline-block' }}>
-                        {/* [调整 2026-12-11] 禁用/删除由「红框按钮」降为文字按钮：
-                            一页 12 张卡片各挂两个红框，红色变成页面底色，失去警示作用 */}
+                        { }
                         <Button size="small" type="text" danger={u.is_active}
                           disabled={u.is_active && !!u.is_last_super_admin}
                           onClick={() => handleToggleActive(u)}
@@ -355,15 +321,15 @@ const UserManage: React.FC = () => {
         </>
       )}
 
-      {/* 用户编辑/新增 Modal */}
+      { }
       <Modal open={showUserForm} onCancel={() => setShowUserForm(false)} footer={null} title={editUser ? '编辑用户' : '新增用户'}>
         <Form layout="vertical" onFinish={handleUserSubmit}>
           <Form.Item label="工号" required help={userForm.role !== 'admin_manager' && !/^\d{6}$/.test(userForm.employee_id) && userForm.employee_id ? '工号须为6位数字（超级管理员除外）' : ''} validateStatus={!editUser && userForm.role !== 'admin_manager' && userForm.employee_id && !/^\d{6}$/.test(userForm.employee_id) ? 'error' : ''}>
             <Input value={userForm.employee_id} onChange={e => setUserForm({ ...userForm, employee_id: e.target.value })} disabled={!!editUser} maxLength={userForm.role === 'admin_manager' ? undefined : 6} placeholder={userForm.role === 'admin_manager' ? '超级管理员无限制' : '6位数字工号'} />
           </Form.Item>
           <Form.Item label="姓名" required><Input value={userForm.name} onChange={e => setUserForm({ ...userForm, name: e.target.value })} /></Form.Item>
-          {/* [新增 2026-09-10] 最后一个超级管理员不允许降级为其他角色（后端同样强制校验） */}
-          {/* [调整 2026-10-17] 角色改为多选：权限取所选角色的并集，第一项作为主角色 */}
+          { }
+          { }
           <Form.Item
             label="角色"
             extra="可多选：权限取所选角色的并集，第一个为主角色"
@@ -388,7 +354,7 @@ const UserManage: React.FC = () => {
           </Form.Item>
           <Form.Item label="科室"><Select value={userForm.department || undefined} onChange={v => setUserForm({ ...userForm, department: v || '' })} allowClear placeholder="请选择科室" options={departments.map(d => ({ value: d.name, label: d.name }))} /></Form.Item>
           <Form.Item label="用户类型"><Select value={userForm.user_type} onChange={v => setUserForm({ ...userForm, user_type: v })} options={[{ value: 'admin_user', label: '管理员' }, { value: 'doctor', label: '医生' }, { value: 'nurse', label: '护士' }]} /></Form.Item>
-          {/* [新增] 仅新增模式显示"同步到人员管理"勾选框 */}
+          { }
           {!editUser && (
             <Form.Item><Checkbox checked={syncToStaff} onChange={e => setSyncToStaff(e.target.checked)}>同时添加到人员管理列表</Checkbox></Form.Item>
           )}
@@ -399,7 +365,7 @@ const UserManage: React.FC = () => {
         </Form>
       </Modal>
 
-      {/* 科室权限关联 Modal */}
+      { }
       <Modal open={showDeptScope} onCancel={() => { setShowDeptScope(false); setScopeUser(null); setDeptScopeSelectedIds([]); }} footer={null} width={520}
         title={<>科室权限范围管理 <Text type="secondary" style={{ fontSize: token.fontSizeSM, fontWeight: 'normal' }}>{scopeUser?.name}（{scopeUser?.employee_id}）</Text></>}>
         <div style={{ maxHeight: '55vh', overflowY: 'auto', marginBottom: token.marginMD }}>
@@ -413,7 +379,7 @@ const UserManage: React.FC = () => {
         </div>
       </Modal>
 
-      {/* 批量生成结果 */}
+      { }
       <Modal open={!!batchResult} onCancel={() => setBatchResult(null)} footer={null} centered width={360}>
         {batchResult && (
           <div style={{ textAlign: 'center', padding: `0 ${token.paddingMD}` }}>

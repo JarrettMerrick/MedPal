@@ -2,9 +2,6 @@
 @tailwind components;
 @tailwind utilities;
 
-/* [改造 2026-12-11] 基础排版改为引用设计令牌（tokens.css）：
-   字号 13 → 14（中文在 13px 下笔画粘连），行高 1.6（汉字填满字面框，需要比拉丁更松），
-   字距 0，断行按中文规则收紧，避免句末标点跑到行首。 */
 @layer base {
   * {
     margin: 0;
@@ -13,7 +10,6 @@
   }
 
   html {
-    /* 中文断行：禁止标点出现在行首/行尾，配合 lang="zh-CN" 控制字形与断行 */
     line-break: strict;
     -webkit-text-size-adjust: 100%;
   }
@@ -21,7 +17,6 @@
   body {
     font-family: var(--font-sans);
     font-size: var(--font-base);
-    /* 行高 1.6：中文正文比拉丁需要更松的行距，否则三行以上读起来发闷 */
     line-height: var(--line-height);
     letter-spacing: 0;
     background-color: var(--bg-page);
@@ -32,8 +27,6 @@
     -moz-osx-font-smoothing: grayscale;
   }
 
-  /* 标题：中文用 600 与正文区分（500 在汉字上几乎看不出差别），
-     短标题用 balance 避免末行只剩一两个字 */
   h1,
   h2,
   h3 {
@@ -42,7 +35,6 @@
     text-wrap: balance;
   }
 
-  /* 数字使用等宽字形，表格/统计数字对齐更专业 */
   .tabular-nums {
     font-variant-numeric: tabular-nums;
   }
@@ -51,9 +43,6 @@
     outline: none;
   }
 
-  /* [新增 2026-12-09] 键盘聚焦时补回可见焦点环：
-     上面的 `input:focus { outline: none }` 会让输入框失去焦点指示；
-     `:focus-visible` 仅在键盘导航时命中，鼠标点击观感不变。 */
   input:focus-visible {
     outline: 2px solid var(--accent);
     outline-offset: 1px;

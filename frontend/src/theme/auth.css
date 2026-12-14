@@ -1,16 +1,3 @@
-/*
- * Copyright (c) 2026 Jarrett Merrick Zhang (zjm20@vip.qq.com)
- * Licensed under the MIT License. See LICENSE file for details.
- *
- * 公开认证页样式（登录 / 注册）
- * ==========================
- * [改造 2026-12-11] 整段重写，替代原 global.css 中 593 行新拟态样式：
- *   - 删除品牌面板的五个装饰形状（圆盘/点阵/浮动十字/凹陷圆/胶囊）与 14 秒浮动动画；
- *   - 改为**单列窄卡**：一个 400px 的卡片居中，卡片头部放 Logo 与单位/系统名，
- *     卡片体内放表单。内网高频使用的场景下，视线只需在一个窄列里上下移动；
- *   - 视觉只做两件事：一层 1px 边框分层，一个几乎不可见的浅阴影。
- *     登录页不需要"表现力"，它需要"快、稳、不用找"。
- */
 
 .auth {
   min-height: 100vh;
@@ -32,7 +19,6 @@
   box-shadow: var(--shadow-sm);
 }
 
-/* ---------- 卡片头部：Logo + 单位名 / 系统名 ---------- */
 .auth__brand {
   display: flex;
   align-items: center;
@@ -68,7 +54,6 @@
   color: var(--text-3);
 }
 
-/* ---------- 表单区 ---------- */
 .auth-form-title {
   margin: 0 0 6px;
   font-size: 20px;
@@ -84,12 +69,10 @@
   color: var(--text-2);
 }
 
-/* 注册页：双列表单比登录更密，字段间距收紧一档 */
 .auth-dense .ant-form-item {
   margin-bottom: 16px;
 }
 
-/* 底部帮助文案 */
 .auth__help {
   font-size: 12px;
   line-height: 1.6;
@@ -97,7 +80,6 @@
   text-align: center;
 }
 
-/* 页面底部标语：与卡片同宽、居中、弱化 */
 .auth__slogan {
   max-width: 400px;
   margin: 0;
@@ -107,7 +89,6 @@
   text-align: center;
 }
 
-/* 注册入口：与主按钮同宽，视觉层级低于登录按钮 */
 .auth__register-btn.ant-btn {
   border-color: var(--line-soft);
   color: var(--text-1);

@@ -1,24 +1,11 @@
-// Copyright (c) 2026 Jarrett Merrick Zhang (zjm20@vip.qq.com)
-// Licensed under the MIT License. See LICENSE file in the project root for details.
 
-/**
- * 标准设计文件选择器。
- *
- * [新增 2026-09-17] 需求：文件被标记为「标准设计文件」后，上传标识设计文件时
- * 可通过搜索选择该标准设计文件（引用共享，不复制物理文件）。
- *
- * 交互：关键词搜索（文件名）+ 分类筛选 + 缩略图列表；
- * 选中即回填标识编辑页的设计文件（路径 + 文件库引用 ID）。
- */
 import React, { useCallback, useEffect, useState } from 'react';
-// [修复 2026-09-17] 移除静态 message：改用 App.useApp() 实例（静态方法无法消费动态主题）
 import { App, Empty, Input, List, Modal, Select, Space, Spin, Tag, Typography } from 'antd';
 import { SearchOutlined, StarFilled } from '@ant-design/icons';
 
 import { getStandardFileOptions, listFileCategories } from '../../../api/designFiles';
 import type { FileCategoryItem, StandardFileOption } from '../../../api/designFiles';
 import { fileExtLabel } from '../../../utils/fileUtils';
-// [新增 2026-10-20] 缩略图需带文件令牌（?ftoken=），否则 /uploads 鉴权返回 403
 import SafeImage from '../../../components/SafeImage';
 
 const { Text } = Typography;
@@ -26,27 +13,19 @@ const { Text } = Typography;
 interface StandardFilePickerProps {
   open: boolean;
   onClose: () => void;
-  /** 选中标准设计文件（返回文件库记录，含 stored_path 与 id） */
   onSelect: (file: StandardFileOption) => void;
-  /**
-   * [新增 2026-09-17] 当前标识的分类名。
-   * 传入时**限定只能选择同分类的标准设计文件**（跨类别引用会造成数据混乱）；
-   * 不传则保持原行为（可自由按分类浏览），向后兼容其它调用方。
-   */
   categoryName?: string;
 }
 
 const StandardFilePicker: React.FC<StandardFilePickerProps> = ({
   open, onClose, onSelect, categoryName,
 }) => {
-  // [修复 2026-09-17] 从 App context 获取 message：与全局主题、国际化保持一致
   const { message } = App.useApp();
   const [loading, setLoading] = useState(false);
   const [keyword, setKeyword] = useState('');
   const [categoryId, setCategoryId] = useState<number | undefined>(undefined);
   const [items, setItems] = useState<StandardFileOption[]>([]);
   const [categories, setCategories] = useState<FileCategoryItem[]>([]);
-  // [新增 2026-09-17] 标识表单场景：限定为当前标识分类（服务端按分类名过滤）
   const limitToCategory = !!categoryName;
 
   const load = useCallback(async () => {
@@ -69,7 +48,6 @@ const StandardFilePicker: React.FC<StandardFilePickerProps> = ({
     if (open) load();
   }, [open, load]);
 
-  // 分类下拉的数据源：仅在不限定分类时需要（限定场景不展示下拉，省一次请求）
   useEffect(() => {
     if (!open || limitToCategory) return;
     listFileCategories()
@@ -77,7 +55,6 @@ const StandardFilePicker: React.FC<StandardFilePickerProps> = ({
       .catch(() => setCategories([]));
   }, [open, limitToCategory]);
 
-  // [调整 2026-09-17] 分类沿用标识分类（扁平结构，无层级），直接映射
   const categoryOptions = React.useMemo(
     () => categories.map((category) => ({
       value: category.id,
@@ -95,7 +72,7 @@ const StandardFilePicker: React.FC<StandardFilePickerProps> = ({
       width={720}
       destroyOnHidden
     >
-      {/* [调整 2026-12-11] 筛选行改用全局 .filters 节奏（与列表页筛选条一致） */}
+      { }
       <div className="filters">
         <Input
           allowClear
@@ -106,7 +83,7 @@ const StandardFilePicker: React.FC<StandardFilePickerProps> = ({
           onChange={(e) => setKeyword(e.target.value)}
           onPressEnter={() => load()}
         />
-        {/* [新增 2026-09-17] 标识表单场景：锁定为当前标识分类，不提供跨分类下拉 */}
+        { }
         {limitToCategory ? (
           <Tag style={{ marginInlineEnd: 0 }}>
             仅限「{categoryName}」分类
@@ -174,7 +151,7 @@ const StandardFilePicker: React.FC<StandardFilePickerProps> = ({
                     <StarFilled style={{ color: 'var(--warn)' }} />
                     <span>{item.name}</span>
                     <Tag style={{ marginInlineEnd: 0 }}>{fileExtLabel(item.file_ext)}</Tag>
-                    {/* [调整 2026-12-11] 分类标签去色：分类不表达状态 */}
+                    { }
                     {item.category_name && <Tag style={{ marginInlineEnd: 0 }}>{item.category_name}</Tag>}
                   </Space>
                 )}

@@ -1,11 +1,4 @@
-// [重构 2026-09-05] 原移动作业 → 标识巡检：
-// ① 支持两种巡检方式：手动输入标识编号，或调用摄像头扫描二维码自动获取编号；
-// ② 识别后提供标识状态选项（直接复用现有 status 字段取值）供选择并提交，
-//    巡检结果同步写入标识的 status 字段；
-// ③ 新增巡检历史查询：按时间范围、标识编号（可点击查看标识详情）、巡检人员筛选，
-//    并可查看每次巡检的详细记录（巡检时间、标识状态、提交人等）。
 import React, { useState, useEffect, useRef, useCallback } from 'react';
-// [修复 2026-09-17] 移除静态 message：改用 App.useApp() 实例（静态方法无法消费动态主题）
 import {
   App, Tabs, Input, Button, Descriptions, Radio, List, Modal,
   DatePicker, Space, Typography, AutoComplete, Image,
@@ -19,13 +12,10 @@ import { Html5Qrcode } from 'html5-qrcode';
 import {
   getSignageByCode, createSignageInspection, getSignageInspections, getSignageList, uploadInspectionPhoto,
 } from '../../api/signage';
-// [新增 2026-11-03] 统一错误文案（含请求号），收敛 catch 处的 any（TS-01）
 import { getErrorMessage } from '../../api/client';
 import { compressImageFile } from '../../utils/imageUtils';
 import { formatDateTimeStandard } from '../../utils/time';
-// [新增 2026-12-11] 巡检提交人按「姓名（工号）」展示
 import { formatPersonLabel } from '../../utils/person';
-// [新增 2026-10-26] 院区级标识的位置文案（不属于任何楼栋时标注「院区级」）
 import { signageLocation } from '../../utils/signageLocation';
 import type { Signage, SignageInspectionRecord } from '../../api/signage';
 import { SIGNAGE_STATUS_OPTIONS, SIGNAGE_STATUS_MAP } from '../../constants/signageStatus';
@@ -34,9 +24,7 @@ const { Text } = Typography;
 const { RangePicker } = DatePicker;
 
 const SignageMobile: React.FC = () => {
-  // [修复 2026-09-17] 从 App context 获取 message：与全局主题、国际化保持一致
   const { message } = App.useApp();
-  // ===== 巡检打卡 =====
   const [code, setCode] = useState('');
   const [signage, setSignage] = useState<Signage | null>(null);
   const [lookupLoading, setLookupLoading] = useState(false);
@@ -46,19 +34,16 @@ const SignageMobile: React.FC = () => {
   const [scanning, setScanning] = useState(false);
   const scannerRef = useRef<Html5Qrcode | null>(null);
 
-  // [新增 2026-09-07] 巡检打卡输入框模糊联想：输入关键词时展示相似匹配结果供选择
   const [codeOptions, setCodeOptions] = useState<{ value: string; label: React.ReactNode }[]>([]);
   const codeSearchTimer = useRef<number | null>(null);
 
-  // [新增 2026-09-07] 提交巡检时的拍照/上传照片弹窗与压缩后照片状态
   const [photoModalVisible, setPhotoModalVisible] = useState(false);
-  const [photoFile, setPhotoFile] = useState<File | null>(null); // 压缩后的照片（不保留原始文件）
-  const [photoPreview, setPhotoPreview] = useState<string | null>(null); // 压缩后照片的本地预览
+  const [photoFile, setPhotoFile] = useState<File | null>(null); 
+  const [photoPreview, setPhotoPreview] = useState<string | null>(null); 
   const [compressing, setCompressing] = useState(false);
   const cameraInputRef = useRef<HTMLInputElement | null>(null);
   const galleryInputRef = useRef<HTMLInputElement | null>(null);
 
-  // [新增 2026-09-07] 预览 URL 生命周期管理：切换/卸载时自动释放，避免内存泄漏
   useEffect(() => () => {
     if (photoPreview) URL.revokeObjectURL(photoPreview);
   }, [photoPreview]);
@@ -89,7 +74,6 @@ const SignageMobile: React.FC = () => {
     }, 300);
   };
 
-  // ===== 巡检历史 =====
   const [history, setHistory] = useState<SignageInspectionRecord[]>([]);
   const [historyTotal, setHistoryTotal] = useState(0);
   const [historyPage, setHistoryPage] = useState(1);
@@ -100,7 +84,6 @@ const SignageMobile: React.FC = () => {
   const [detail, setDetail] = useState<SignageInspectionRecord | null>(null);
   const [activeTab, setActiveTab] = useState('checkin');
 
-  // ===== 巡检历史查询 =====
   const loadHistory = useCallback(async (page = 1) => {
     setHistoryLoading(true);
     setHistoryPage(page);
@@ -122,8 +105,6 @@ const SignageMobile: React.FC = () => {
     }
   }, [fCode, fInspector, fRange, message]);
 
-  // [修复 2026-09-08] 兼容二维码内容：新码只编码纯编号；旧码编码了
-  // “标识编码：XXX / 院区： / 位置：”整段文本。这里统一提取出纯编号再去匹配。
   const normalizeScannedCode = (raw?: string): string => {
     const text = (raw ?? '').trim();
     if (!text) return text;
@@ -132,7 +113,6 @@ const SignageMobile: React.FC = () => {
     return text;
   };
 
-  // 按编号查询标识（手输或扫码结果共用）
   const handleLookup = useCallback(async (raw?: string) => {
     const c = normalizeScannedCode(raw ?? code).trim();
     if (!c) { message.warning('请输入标识编号'); return; }
@@ -150,25 +130,18 @@ const SignageMobile: React.FC = () => {
     }
   }, [code, message]);
 
-  // ===== 摄像头扫码（html5-qrcode）=====
-  // [修复 2026-09-08] 摄像头无法打开的根因：Html5Qrcode 构造函数要求 #qr-reader
-  // 元素必须先存在于 DOM，否则直接抛 "not found" 被 catch 后误报"无法打开摄像头"。
-  // 改为由 scanning 状态触发 useEffect，确保元素渲染完成后再构造并启动；
-  // 同时新增：安全上下文校验、摄像头枚举（优先后置、回退任意）、按错误类型提示。
   const stopScan = useCallback(async () => {
     const s = scannerRef.current;
     if (s) {
-      try { await s.stop(); s.clear(); } catch { /* 已停止则忽略 */ }
+      try { await s.stop(); s.clear(); } catch {  }
     }
     scannerRef.current = null;
     setScanning(false);
   }, []);
 
-  // 用 ref 持有最新 handleLookup，避免其变化（依赖 code）导致扫码 effect 重复重启
   const handleLookupRef = useRef(handleLookup);
   useEffect(() => { handleLookupRef.current = handleLookup; }, [handleLookup]);
 
-  // [新增 2026-09-08] 支持预警页「立即巡检」跳转预填：/signage-mobile?code=XXX 自动查询该标识
   const [searchParams] = useSearchParams();
   const prefillApplied = useRef(false);
   useEffect(() => {
@@ -184,17 +157,15 @@ const SignageMobile: React.FC = () => {
     if (!scanning) return;
     let cancelled = false;
     (async () => {
-      // 前置校验：getUserMedia 仅在安全上下文（HTTPS / localhost）可用
       if (!window.isSecureContext || !navigator.mediaDevices?.getUserMedia) {
         message.error('摄像头需在 HTTPS 安全环境（或 localhost）下使用，请确认访问地址为 https:// 开头');
         setScanning(false);
         return;
       }
       try {
-        const scanner = new Html5Qrcode('qr-reader'); // 此时 #qr-reader 已挂载
+        const scanner = new Html5Qrcode('qr-reader'); 
         scannerRef.current = scanner;
 
-        // 枚举摄像头：优先后置，否则回退到首个可用摄像头，避免 facingMode 受限报错
         let cameraId: string | undefined;
         try {
           const cams = await Html5Qrcode.getCameras();
@@ -202,7 +173,7 @@ const SignageMobile: React.FC = () => {
             const env = cams.find((c) => /back|rear|environment|后置/i.test(c.label));
             cameraId = (env ?? cams[0]).id;
           }
-        } catch { /* 枚举失败则回落到 constraints 方式 */ }
+        } catch {  }
 
         await scanner.start(
           cameraId ?? { facingMode: 'environment' },
@@ -215,7 +186,7 @@ const SignageMobile: React.FC = () => {
             message.success(`已识别编号：${c}`);
             handleLookupRef.current(c);
           },
-          () => { /* 每帧未识别到二维码属正常情况，忽略 */ },
+          () => {  },
         );
       } catch (err) {
         const name = err instanceof Error ? err.name : '';
@@ -232,20 +203,17 @@ const SignageMobile: React.FC = () => {
     return () => { cancelled = true; };
   }, [scanning, stopScan, message]);
 
-  // 卸载时释放摄像头
   useEffect(() => () => { stopScan(); }, [stopScan]);
 
-  // [修复 2026-09-07] 点击"提交巡检"先做基础校验，再弹出拍照/上传照片选项弹窗
   const openPhotoModal = () => {
     if (!signage) { message.warning('请先查询标识'); return; }
     if (!result) { message.warning('请选择标识状态'); return; }
     setPhotoModalVisible(true);
   };
 
-  // [新增 2026-09-07] 选择照片（拍照/相册共用）：客户端压缩后保存，不保留原始文件
   const handlePhotoSelected = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
-    e.target.value = ''; // 允许重复选择同一文件
+    e.target.value = ''; 
     if (!file) return;
     setCompressing(true);
     try {
@@ -260,13 +228,11 @@ const SignageMobile: React.FC = () => {
     }
   };
 
-  // [新增 2026-09-07] 移除已选照片（选择不上传照片）
   const clearPhoto = () => {
     setPhotoFile(null);
     setPhotoPreview(null);
   };
 
-  // 提交巡检（[修复 2026-09-07] 支持可选现场照片：先上传压缩后照片获取路径，再随巡检结果提交；不上传则直接提交）
   const handleSubmit = async () => {
     if (!signage) { message.warning('请先查询标识'); return; }
     if (!result) { message.warning('请选择标识状态'); return; }
@@ -277,7 +243,6 @@ const SignageMobile: React.FC = () => {
         const r = await uploadInspectionPhoto(signage.code, photoFile);
         photoPath = r.file_path;
       }
-      // [新增 2026-09-08] 兼容越权科室巡检：后端返回 warning 时不记录巡检，仅提示用户
       const resp = (await createSignageInspection({
         code: signage.code, result, notes: notes.trim() || undefined, photo: photoPath,
       })) as { ok?: boolean; warning?: string; message?: string };
@@ -300,18 +265,12 @@ const SignageMobile: React.FC = () => {
     }
   };
 
-  // 切换页签：释放摄像头；进入历史页签时加载记录
   const handleTabChange = (key: string) => {
     stopScan();
     setActiveTab(key);
     if (key === 'history') loadHistory(1);
   };
 
-  // [调整 2026-12-10] 巡检历史改为卡片列表：本页是移动端窄容器（maxWidth 600），
-  // 7 列表格在 568px 内必然挤压；卡片按「状态 + 编号 + 时间 / 名称 / 提交人 + 详情」组织，
-  // 无需横向滚动即可读全。
-  // [调整 2026-12-11] 卡片堆叠 → List.Item 发丝线行（与全站「行式列表」节奏一致）；
-  // 状态改圆点+文字，仅问题状态上色（严重损坏=红，其余异常=橙，正常/已拆除=中性）
   const statusDotColor = (value?: string) =>
     value === 'severely_damaged' ? 'var(--danger)'
       : (!value || value === 'normal' || value === 'removed') ? 'var(--text-3)'
@@ -354,7 +313,7 @@ const SignageMobile: React.FC = () => {
 
   const checkinNode = (
     <>
-      {/* [调整 2026-12-11] Card → panel：分区容器统一为「白底 + 发丝线 + 栏头」 */}
+      { }
       <section className="panel">
         <div className="panel__head">
           <span className="panel__title">第一步：获取标识编号</span>
@@ -370,7 +329,6 @@ const SignageMobile: React.FC = () => {
             onSearch={handleCodeSearch}
             onChange={(v) => setCode(v)}
             onSelect={(v) => { setCode(v); handleLookup(v); }}
-            // [修复 2026-09-08] AutoComplete 类型上不存在 onPressEnter，改用 onInputKeyDown 监听回车查询
             onInputKeyDown={(e) => { if (e.key === 'Enter') handleLookup(); }}
             allowClear
             notFoundContent={code ? '无匹配标识' : null}
@@ -387,7 +345,7 @@ const SignageMobile: React.FC = () => {
         >
           {scanning ? '关闭摄像头' : '扫描二维码自动获取编号'}
         </Button>
-        {/* 扫码区域：容器必须在 scanner.start 之前存在于 DOM */}
+        { }
         {scanning && <div id="qr-reader" style={{ marginTop: 12, borderRadius: 8, overflow: 'hidden' }} />}
         <Text type="secondary" style={{ display: 'block', marginTop: 8, fontSize: 12 }}>
           支持两种巡检方式：手动输入标识编号，或调用摄像头扫描标识二维码自动获取编号
@@ -407,7 +365,7 @@ const SignageMobile: React.FC = () => {
               <Descriptions.Item label="名称">{signage.name}</Descriptions.Item>
               <Descriptions.Item label="分类">{signage.category}</Descriptions.Item>
               <Descriptions.Item label="当前状态">
-                {/* [调整 2026-12-11] 彩色 Tag → 圆点+文字，仅问题状态上色 */}
+                { }
                 <span className="person-card__type">
                   <i className="person-card__dot" style={{ background: statusDotColor(signage.status) }} />
                   {SIGNAGE_STATUS_MAP[signage.status]?.label || signage.status}
@@ -434,7 +392,7 @@ const SignageMobile: React.FC = () => {
             >
               {SIGNAGE_STATUS_OPTIONS.map((s) => (
                 <Radio key={s.value} value={s.value}>
-                  {/* [调整 2026-12-11] 选项标签去色块：圆点+文字，仅问题状态上色 */}
+                  { }
                   <span className="person-card__type">
                     <i className="person-card__dot" style={{ background: statusDotColor(s.value) }} />
                     {s.label}
@@ -449,14 +407,14 @@ const SignageMobile: React.FC = () => {
               onChange={(e) => setNotes(e.target.value)}
               style={{ marginBottom: 12 }}
             />
-            {/* [修复 2026-09-07] 点击提交先弹出拍照/上传照片选项（可跳过照片直接提交） */}
+            { }
             <Button type="primary" block onClick={openPhotoModal}>
               提交巡检
             </Button>
             </div>
           </section>
 
-          {/* [新增 2026-09-07] 拍照/上传照片弹窗：可选照片，不上传也可直接提交 */}
+          { }
           <Modal
             title="现场照片（可选）"
             open={photoModalVisible}
@@ -469,7 +427,7 @@ const SignageMobile: React.FC = () => {
             </Text>
             {photoPreview ? (
               <>
-                {/* [调整 2026-10-17] 由原生 img 改为 antd Image：提交前可点击放大核对细节 */}
+                { }
                 <Image
                   src={photoPreview}
                   alt="巡检照片预览"
@@ -504,7 +462,7 @@ const SignageMobile: React.FC = () => {
                 </Button>
               </Space>
             )}
-            {/* 隐藏的文件选择控件：capture 触发系统相机，另一入口选择相册/文件 */}
+            { }
             <input
               ref={cameraInputRef}
               type="file"
@@ -528,7 +486,7 @@ const SignageMobile: React.FC = () => {
 
   const historyNode = (
     <>
-      {/* [调整 2026-12-11] 筛选卡 → 全局 .filters 筛选条（控件在窄容器内自然换行堆叠） */}
+      { }
       <div className="filters">
         <Space direction="vertical" style={{ width: '100%' }} size={8}>
           <RangePicker
@@ -548,7 +506,6 @@ const SignageMobile: React.FC = () => {
             />
             <Input
               id="inspection-history-inspector"
-              /* [调整 2026-12-14] 巡检人员筛选支持工号或姓名（后端同条件模糊匹配） */
               placeholder="巡检人员（工号/姓名）"
               value={fInspector}
               onChange={(e) => setFInspector(e.target.value)}
@@ -602,7 +559,7 @@ const SignageMobile: React.FC = () => {
         ]}
       />
 
-      {/* 巡检详情模态框 */}
+      { }
       <Modal
         title="巡检记录详情"
         open={!!detail}
@@ -613,7 +570,7 @@ const SignageMobile: React.FC = () => {
         {detail && (
           <Descriptions column={1} bordered size="small">
             <Descriptions.Item label="巡检时间">
-              {/* [修复 2026-09-08] UTC 时间按本地时区转换显示 */}
+              { }
               {formatDateTimeStandard(detail.created_at)}
             </Descriptions.Item>
             <Descriptions.Item label="标识编号">
@@ -621,7 +578,7 @@ const SignageMobile: React.FC = () => {
             </Descriptions.Item>
             <Descriptions.Item label="标识名称">{detail.signage_name || '-'}</Descriptions.Item>
             <Descriptions.Item label="巡检状态">
-              {/* [调整 2026-12-11] 彩色 Tag → 圆点+文字，仅问题状态上色 */}
+              { }
               <span className="person-card__type">
                 <i className="person-card__dot" style={{ background: statusDotColor(detail.result) }} />
                 {SIGNAGE_STATUS_MAP[detail.result]?.label || detail.result}

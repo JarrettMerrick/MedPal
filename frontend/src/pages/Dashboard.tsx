@@ -1,26 +1,4 @@
-// Copyright (c) 2026 Jarrett Merrick Zhang (zjm20@vip.qq.com)
-// Licensed under the MIT License. See LICENSE file for details.
 
-/**
- * 业务背景说明
- * ============
- * 工作台仪表盘页面，登录后的默认首页。
- * 负责：
- * 1. 关键指标条（员工总数 / 我的需求 / 需求各状态计数）
- * 2. 我的需求队列（排期位置、状态、紧急度、日期）
- * 3. 公告栏（展示最新一条系统公告；与菜单「历史公告」同源，受公告开关统一控制）
- * 4. 30 秒轮询公告更新 + 页面可见性刷新
- *
- * [改造 2026-12-11] 版面重构（业务逻辑与数据请求完全未变）：
- * - 三张等宽统计卡片 → 一行「指标条」（.metric-strip）：数字直接排开，
- *   不再有卡片边框与图标，一屏能同时看到"有多少人、我有几件事、积压几何"；
- * - 「个人信息」卡片 → 页面头部「我的资料」按钮（身份信息在顶栏用户菜单里已有）；
- * - 「标识巡检」卡片 → 页面头部快捷按钮（它是一次动作，不是一个指标）；
- * - 「需求概览」六格统计 → 并入指标条；「我的需求」因此获得整行宽度，一行一条更易扫读；
- * - 公告栏由"卡片套边框"改为页面级区块（.section），标题、时间、正文三级；
- * - 状态标签由彩底 Tag 改为文字 + 圆点，只有逾期/十分紧急才上色：
- *   颜色必须说明问题，而不是给每一行都配一个色块。
- */
 
 import React, { useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
@@ -50,15 +28,8 @@ interface Stats {
   totalStaff: number;
 }
 
-/**
- * [调整 2026-09-10] 公告栏占位文案。
- * 原先在「未配置公告」或「读取失败」时显示一段欢迎语，容易被误认为是真实公告；
- * 现统一显示「暂无公告」，空即是空。
- */
 const EMPTY_NOTICE_TEXT = '暂无公告';
 
-/** 概览中的主数字：标签在上、数值在下。
- *  0 值一律弱化为次级文字色 —— 一屏里只有"真的有数"的指标才配得上黑色大字 */
 interface OverviewItemProps {
   label: string;
   value: string | number;
@@ -84,22 +55,18 @@ const OverviewItem: React.FC<OverviewItemProps> = ({ label, value, danger }) => 
 const Dashboard: React.FC = () => {
   const navigate = useNavigate();
   const { user } = useAuth();
-  // [修复 2026-09-17] 功能开关（单位级）：与左侧菜单同口径，开关关闭时隐藏对应区块
   const { isEnabled } = useFeatures();
   const [stats, setStats] = useState<Stats>({ totalStaff: 0 });
   const [statsLoading, setStatsLoading] = useState(true);
   const [latestAnnouncement, setLatestAnnouncement] = useState<AnnouncementItem | null>(null);
   const [profilePath, setProfilePath] = useState<string>('/profile');
   const [taskMine, setTaskMine] = useState<DesignTask[]>([]);
-  // [新增 2026-12-11] 我的需求总数：列表只取前若干条，指标条必须用后端给的总数，
-  // 否则会把"我有关联 8 件"显示成"5 件"
   const [taskMineTotal, setTaskMineTotal] = useState(0);
   const [taskOverview, setTaskOverview] = useState<TaskOverview | null>(null);
   const [taskHint, setTaskHint] = useState<string>('');
   const [taskLoading, setTaskLoading] = useState(false);
 
   useEffect(() => {
-    // 功能开关关闭或无权查看时不请求（与左侧菜单同口径）
     if (!isEnabled('tasks') || !hasPermission(user, PERM_TASK_VIEW)) return;
     setTaskLoading(true);
     getTaskDashboard()
@@ -109,16 +76,13 @@ const Dashboard: React.FC = () => {
         setTaskOverview(data.overview);
         setTaskHint(data.estimate_hint || '');
       })
-      .catch(() => { /* 卡片加载失败不打断工作台其余区块 */ })
+      .catch(() => {  })
       .finally(() => setTaskLoading(false));
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [user]);
 
-  // [调整 2026-10-21] 公告开关（单位级）：关闭时公告栏一并隐藏，与菜单「历史公告」同口径。
   const announcementEnabled = isEnabled('announcement');
 
   useEffect(() => {
-    // 加载统计数据
     getStaffList({ page: 1, page_size: 1 })
       .then((res) => setStats({ totalStaff: res.total }))
       .finally(() => setStatsLoading(false));
@@ -133,10 +97,8 @@ const Dashboard: React.FC = () => {
     }
     loadLatestAnnouncement();
 
-    // 30 秒轮询公告（保持原节奏：管理员发布/修改后无需刷新页面即可看到）
     const noticeInterval = setInterval(loadLatestAnnouncement, 30000);
 
-    // 页面可见性变化时刷新
     const handleVisibility = () => {
       if (document.visibilityState === 'visible') loadLatestAnnouncement();
     };
@@ -152,15 +114,12 @@ const Dashboard: React.FC = () => {
     try {
       setLatestAnnouncement(await getLatestAnnouncement());
     } catch {
-      // 读取失败视为「暂无公告」，不打断工作台其余区块
       setLatestAnnouncement(null);
     }
   };
 
   const checkProfilePath = async () => {
     if (!user?.employee_id) return;
-    // [改进] 优先使用后端返回的 has_staff_record 判断是否有员工记录，避免对无员工记录的
-    // 账号（如纯管理员 admin）发起 getStaff 探测请求造成无害 404 噪音。
     if (user.has_staff_record !== undefined) {
       setProfilePath(user.has_staff_record ? `/staff/view/${user.employee_id}` : '/profile');
       return;
@@ -176,11 +135,6 @@ const Dashboard: React.FC = () => {
   const tasksVisible = isEnabled('tasks') && hasPermission(user, PERM_TASK_VIEW);
   const signageVisible = isEnabled('signage') && hasPermission(user, PERM_SIGNAGE_INSPECTION);
 
-  /**
-   * [新增 2026-12-11] 常用入口：右栏的快捷启动区。
-   * 门禁与左侧菜单严格同口径（同样的 feature 开关 + 权限点），
-   * 没有权限的入口不渲染，绝不产生点了之后 403 的死链。
-   */
   const quickLinks = [
     { path: '/staff', label: '人员介绍', icon: <TeamOutlined />, visible: true },
     { path: '/departments', label: '科室介绍', icon: <BankOutlined />, visible: true },
@@ -205,7 +159,6 @@ const Dashboard: React.FC = () => {
     },
   ].filter((item) => item.visible);
 
-  /** 日期只显示到日，避免一行里出现两次时分秒 */
   const dayOf = (value?: string | null) => (value ? value.slice(0, 10) : '');
 
   return (
@@ -224,7 +177,7 @@ const Dashboard: React.FC = () => {
         )}
       />
 
-      {/* 概览：四个主数字 + 一行次要统计（不再通栏铺满 8 个 0） */}
+      { }
       <section className="panel">
         <div className="panel__body">
           <div className="overview">
@@ -259,7 +212,7 @@ const Dashboard: React.FC = () => {
         </div>
       </section>
 
-      {/* 两栏：左「我的需求」主体，右「常用入口」；公告独立放在整页最下方 */}
+      { }
       <div className={tasksVisible ? 'dash-grid' : undefined}>
         {tasksVisible && (
           <section className="panel">
@@ -314,7 +267,7 @@ const Dashboard: React.FC = () => {
                       </span>
                       <span className="queue__title">{item.title}</span>
                       <span className="queue__meta">
-                        {/* 只有逾期与紧急才用颜色；普通与常态是中性文字 */}
+                        { }
                         {item.is_overdue && <span className="queue__flag">已逾期</span>}
                         {item.urgency && item.urgency !== 'normal' && (
                           <span className={urgencyClass}>{urgency.label}</span>
@@ -333,7 +286,7 @@ const Dashboard: React.FC = () => {
               </div>
             )}
 
-            {/* 估算口径只在"确有需求"时才有意义，无需求时不占行 */}
+            { }
             {taskHint && taskMine.length > 0 && (
               <div className="panel__foot">
                 预计完成日期依据：{taskHint}；实际以采购与安装进度为准
@@ -342,7 +295,7 @@ const Dashboard: React.FC = () => {
           </section>
         )}
 
-        {/* 常用入口：右栏快捷启动，门禁与左侧菜单同口径 */}
+        { }
         <section className="panel">
           <div className="panel__head">
             <span className="panel__title">常用入口</span>
@@ -359,7 +312,7 @@ const Dashboard: React.FC = () => {
         </section>
       </div>
 
-      {/* 公告：整页最下方，全宽 */}
+      { }
       {announcementEnabled && (
         <section className="panel">
           <div className="panel__head">

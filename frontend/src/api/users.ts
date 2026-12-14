@@ -1,5 +1,3 @@
-// Copyright (c) 2026 Jarrett Merrick Zhang (zjm20@vip.qq.com)
-// Licensed under the MIT License. See LICENSE file for details.
 
 import api from './client';
 import type { UserListResponse } from '../types/user';
@@ -15,7 +13,6 @@ export const updateUser = (employee_id: string, data: Record<string, unknown>) =
 
 export interface ResetPasswordResult {
   message: string;
-  /** 服务端随机生成的明文新密码，管理员需转告使用者 */
   password: string;
 }
 
@@ -25,8 +22,6 @@ export const resetPassword = (employee_id: string) =>
 export const deleteUser = (employee_id: string) =>
   api.delete(`/users/${employee_id}`).then((r) => r.data);
 
-// [移除 2026-11-30] updateUserPortalAccess / PortalAccessResult：
-// MFRP 外网协作站下线，后端 /users/{id}/portal-access 端点已删除。
 
 export const batchCreateFromStaff = () =>
   api.post<{ created: number; skipped: number; message: string }>('/users/batch-create-from-staff').then((r) => r.data);

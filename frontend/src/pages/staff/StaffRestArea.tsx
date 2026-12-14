@@ -1,18 +1,4 @@
-// Copyright (c) 2026 Jarrett Merrick Zhang (zjm20@vip.qq.com)
-// Licensed under the MIT License. See LICENSE file for details.
 
-/**
- * 离职人员（原「员工休息区」）
- *
- * [调整 2026-09-11]
- * - 更名「员工休息区」→「离职人员」，语义更直白；
- * - 显示离职时间与离职原因（新增字段）；
- * - 工种筛选补齐 技师 / 行政（原先只有 医生 / 护士）；
- * - 引入**离职保留期策略**（默认 180 天 ≈ 6 个月）：
- *     · 在档：离职未满保留期 → 逐条展示，可查看详情、恢复在职；
- *     · 待清理：离职已满保留期 → 档案仅保留统计，系统已私信超管提醒手动删除登录账号，
- *       此处只读展示，方便管理员对照处理。
- */
 
 import React, { useEffect, useState, useCallback } from 'react';
 import { useNavigate, useLocation } from 'react-router-dom';
@@ -65,7 +51,6 @@ const StaffRestArea: React.FC = () => {
   const activeTab = params.tab || 'all';
   const scope = (params.scope || 'active') as Scope;
 
-  // 使用 useCompositionInput 处理 IME 输入
   const {
     value: searchInputValue,
     handleChange: handleSearchChange,
@@ -114,7 +99,6 @@ const StaffRestArea: React.FC = () => {
     ...WORK_TYPE_OPTIONS.map((o) => ({ key: o.value as string, label: o.label })),
   ];
 
-  // 响应式列数
   const colSpan = sidebarCollapsed
     ? { xs: 24, sm: 12, lg: 8, xl: 6 }
     : { xs: 24, sm: 12, lg: 8, xl: 8, xxl: 6 };
@@ -127,7 +111,7 @@ const StaffRestArea: React.FC = () => {
         title="离职人员"
       />
 
-      {/* 保留期统计 */}
+      { }
       <Row gutter={[token.marginMD, token.marginMD]} style={{ marginBottom: token.marginMD }}>
         <Col xs={24} sm={8}>
           <Card size="small"><Statistic title="离职总人数" value={stats?.total ?? total} /></Card>
@@ -152,7 +136,7 @@ const StaffRestArea: React.FC = () => {
         </Col>
       </Row>
 
-      {/* 视图切换 + 工种 Tab + 搜索 */}
+      { }
       <Card style={{ marginBottom: token.marginLG }}>
         <Space wrap style={{ marginBottom: token.marginMD }}>
           <Button
@@ -221,7 +205,7 @@ const StaffRestArea: React.FC = () => {
               <Col key={item.employee_id} {...colSpan}>
                 <Card style={{ opacity: 0.9 }} styles={{ body: { padding: 0 } }}>
                   <div style={{ display: 'flex', alignItems: 'stretch' }}>
-                    {/* 照片 */}
+                    { }
                     <div style={{ width: 96, flexShrink: 0, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: token.paddingSM, background: token.colorFillQuaternary }}>
                       {(item.side_photo || item.front_photo) ? (
                         <SafeImage src={item.side_photo || item.front_photo} alt={item.name}
@@ -232,7 +216,7 @@ const StaffRestArea: React.FC = () => {
                         </div>
                       )}
                     </div>
-                    {/* 信息 */}
+                    { }
                     <div style={{ flex: 1, padding: token.paddingSM, display: 'flex', flexDirection: 'column', justifyContent: 'space-between', minWidth: 0 }}>
                       <div>
                         <div style={{ display: 'flex', alignItems: 'center', gap: token.marginXS, marginBottom: token.marginXS, flexWrap: 'wrap' }}>
@@ -246,7 +230,7 @@ const StaffRestArea: React.FC = () => {
                             <TeamOutlined /> {item.department}
                           </Text>
                         )}
-                        {/* [新增 2026-09-11] 离职时间与原因 */}
+                        { }
                         <Text type="secondary" style={{ fontSize: token.fontSizeSM, display: 'block' }}>
                           离职时间：{item.resigned_at ? formatDateTime(item.resigned_at) : '（历史数据未记录）'}
                         </Text>

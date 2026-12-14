@@ -1,19 +1,9 @@
-// Copyright (c) 2026 Jarrett Merrick Zhang (zjm20@vip.qq.com)
-// Licensed under the MIT License. See LICENSE file for details.
 
-/**
- * 站内信接口（统一消息中心）
- *
- * [新增 2026-09-11] 系统通知 + 人工群发/私发统一走本模块，
- * 顶栏铃铛与「站内信」页面共用同一套后端接口。
- */
 
 import api from './client';
 
 export type MessageType = 'system' | 'broadcast' | 'direct';
-/** 收件箱筛选：全部（不含归档）/ 未读 / 星标 / 归档 */
 export type InboxBox = 'all' | 'unread' | 'starred' | 'archived';
-/** 群发目标类型 */
 export type BroadcastTarget = 'all' | 'departments' | 'roles' | 'permissions' | 'users';
 
 export interface MessageItem {
@@ -29,7 +19,6 @@ export interface MessageItem {
   is_read: boolean;
   is_starred: boolean;
   is_archived: boolean;
-  // [调整 2026-10-20] 站内信打标签功能下线，移除 tag_id / tag_name / tag_color
 }
 
 export interface InboxResponse {
@@ -83,7 +72,6 @@ export interface SendMessagePayload {
   target_values?: string[];
 }
 
-// ---------- 收件箱 / 发件箱 ----------
 
 export const listInbox = (params: {
   page?: number;
@@ -105,10 +93,6 @@ export const getSentDetail = (id: number) =>
 export const getMessageDetail = (id: number) =>
   api.get<MessageItem>(`/messages/${id}`).then((r) => r.data);
 
-/**
- * [新增 2026-10-20] 正文实体链接候选：科室 / 员工姓名 / 工号 / 标识编号 / 制度。
- * 后端已按「权限 + 科室作用域」过滤，前端只负责把 text 渲染成指向 href 的链接。
- */
 export interface MessageLink {
   text: string;
   type: 'department' | 'staff' | 'signage' | 'regulation';
@@ -119,7 +103,6 @@ export interface MessageLink {
 export const getMessageLinks = (id: number) =>
   api.get<{ links: MessageLink[] }>(`/messages/${id}/links`).then((r) => r.data.links);
 
-// ---------- 状态与标注 ----------
 
 export const markRead = (id: number) => api.put(`/messages/${id}/read`).then((r) => r.data);
 
@@ -128,7 +111,6 @@ export const markReadBatch = (ids: number[], isRead = true) =>
 
 export const markAllRead = () => api.put('/messages/read-all').then((r) => r.data);
 
-/** 标注：星标 / 归档（字段不传=不修改） */
 export const updateFlags = (payload: {
   ids: number[];
   is_starred?: boolean;
@@ -141,10 +123,7 @@ export const bulkDelete = (ids: number[]) =>
 export const deleteMessage = (id: number) =>
   api.delete(`/messages/${id}`).then((r) => r.data);
 
-// [删除 2026-10-20] 标签字典接口（listTags / createTag / updateTag / deleteTag）
-// 随「站内信打标签」功能下线一并移除。
 
-// ---------- 发送 ----------
 
 export const previewRecipients = (target_type: BroadcastTarget, target_values: string[]) =>
   api

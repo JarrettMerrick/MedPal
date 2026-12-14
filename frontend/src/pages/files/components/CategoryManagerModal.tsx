@@ -1,21 +1,4 @@
-// Copyright (c) 2026 Jarrett Merrick Zhang (zjm20@vip.qq.com)
-// Licensed under the MIT License. See file for details.
 
-/**
- * 分类管理弹窗（[新增 2026-12-10] 方案 A）。
- *
- * 背景：文件管理中的分类沿用「标识设置 → 标识分类」，原「维护」按钮跳转
- * /signage-categories。但该路由受「标识平面与标识设置」功能开关管控
- * （FeatureRouteGuard 按 /signage 前缀拦截、后端 /api/signage-categories 挂
- * signage 依赖），开关关闭后点击会直接跳回工作台，无法维护分类。
- *
- * 处理：改为在本页弹窗内维护，接口走 /api/file-categories（挂 file 开关），
- * 数据仍写入同一张 signage_categories 表，与标识分类设置页完全同源。
- * 权限不变：仍需 signage.category，与「维护」入口的显隐条件一致。
- *
- * 字段范围：仅名称 / 编码 / 描述 / 颜色 / 启用状态。形状（shape）与巡检周期
- * 属标识专用，由标识分类设置页维护，此处不暴露、不修改。
- */
 import React, { useState } from 'react';
 import {
   App, Button, Form, Input, Modal, Popconfirm, Switch, Table, Tag, Typography,
@@ -35,7 +18,6 @@ interface CategoryManagerModalProps {
   open: boolean;
   categories: FileCategoryItem[];
   onClose: () => void;
-  /** 分类变更后回调：父组件据此刷新分类列表与文件统计 */
   onChanged: () => void;
 }
 
@@ -96,7 +78,6 @@ const CategoryManagerModal: React.FC<CategoryManagerModalProps> = ({
       setFormOpen(false);
       onChanged();
     } catch (error) {
-      // 表单自身校验失败：已有行内提示，不再叠加 toast
       if (typeof error === 'object' && error !== null && 'errorFields' in error) return;
       message.error(getErrorMessage(error, '保存失败'));
     } finally {
@@ -127,7 +108,6 @@ const CategoryManagerModal: React.FC<CategoryManagerModalProps> = ({
         </span>
       ),
     },
-    // [调整 2026-12-11] 编号等宽、计数 tabular-nums（编号一律等宽 / 数字一律等宽数字）
     { title: '编码', dataIndex: 'code', width: 140, render: (value: string | null) => (
       value ? <span style={{ fontFamily: 'var(--font-mono)' }}>{value}</span> : <Text type="secondary">—</Text>
     ) },
@@ -184,7 +164,7 @@ const CategoryManagerModal: React.FC<CategoryManagerModalProps> = ({
       width={720}
       destroyOnHidden
     >
-      {/* [调整 2026-12-11] 工具行改用全局 .filters 节奏；说明文字可收缩换行，按钮保持首行右侧 */}
+      { }
       <div className="filters" style={{ justifyContent: 'space-between' }}>
         <Text type="secondary" style={{ flex: '1 1 0', minWidth: 0 }}>
           分类与「标识设置 → 标识分类」共用同一份数据；此处不涉及标记形状与巡检周期。

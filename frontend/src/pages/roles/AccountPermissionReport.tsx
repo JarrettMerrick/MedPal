@@ -1,11 +1,4 @@
-// Copyright (c) 2026 Jarrett Merrick Zhang (zjm20@vip.qq.com)
-// Licensed under the MIT License. See LICENSE file for details.
 
-/**
- * 账号权限现状盘点 — 角色治理前的基线快照（只读）。
- * [新增 2026-11-02] 逐账号展示实际生效的角色、权限点、数据范围、
- * 外网账号对照与异常项，并支持导出 CSV 供线下核对。
- */
 
 import React, { useCallback, useEffect, useState } from 'react';
 import { Modal, Table, Button, Tag, Space, Typography, Alert, Row, Col, Statistic } from 'antd';
@@ -15,7 +8,6 @@ import type { AccountPermissionItem, AccountPermissionReport } from '../../types
 
 const { Text } = Typography;
 
-/** CSV 列定义：与后端报告字段一一对应 */
 const CSV_HEADERS: { key: keyof AccountPermissionItem; title: string }[] = [
   { key: 'employee_id', title: '工号' },
   { key: 'name', title: '姓名' },
@@ -28,13 +20,11 @@ const CSV_HEADERS: { key: keyof AccountPermissionItem; title: string }[] = [
   { key: 'issue_labels', title: '异常项' },
 ];
 
-/** 拼接 CSV 单元格：含逗号/引号/换行时按 RFC4180 加引号转义 */
 const csvCell = (value: unknown): string => {
   const text = Array.isArray(value) ? value.join('、') : String(value ?? '');
   return /[",\n]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
 };
 
-/** 生成并下载 CSV（带 UTF-8 BOM，Excel 打开中文不乱码） */
 const downloadCsv = (items: AccountPermissionItem[]): void => {
   const header = CSV_HEADERS.map(col => csvCell(col.title)).join(',');
   const rows = items.map(item => CSV_HEADERS.map(col => csvCell(item[col.key])).join(','));
@@ -47,7 +37,6 @@ const downloadCsv = (items: AccountPermissionItem[]): void => {
   URL.revokeObjectURL(url);
 };
 
-/** 异常项配色：无异常为绿色，有异常为红色 */
 const issueTag = (labels: string[]): React.ReactNode =>
   labels.length
     ? labels.map(label => <Tag key={label} color="red">{label}</Tag>)
@@ -141,7 +130,6 @@ const AccountPermissionReportView: React.FC = () => {
 
 export default AccountPermissionReportView;
 
-/** 供角色权限配置页以弹窗方式打开 */
 export const AccountPermissionReportModal: React.FC<{ open: boolean; onClose: () => void }> = ({ open, onClose }) => (
   <Modal
     open={open}

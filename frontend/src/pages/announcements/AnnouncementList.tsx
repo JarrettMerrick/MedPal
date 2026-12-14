@@ -1,20 +1,4 @@
-// Copyright (c) 2026 Jarrett Merrick Zhang (zjm20@vip.qq.com)
-// Licensed under the MIT License. See LICENSE file for details.
 
-/**
- * 历史公告（历史查阅 + 超级管理员维护）。
- *
- * [新增 2026-10-20]
- * - 所有登录用户可查看全部历史公告，未读加粗；
- * - 点击标题弹窗查看正文，「我已阅读」记录已读；
- * - 超级管理员可发布 / 修改 / 删除任意公告：修改与删除**不改变发布时间**，
- *   也不触发任何站内信/提醒（仅更新标题、正文、修改人）。
- *
- * [调整 2026-10-21] 需求变更：
- * - 菜单名由「系统公告」改为「历史公告」；
- * - 移除公告「版本号」字段（列表不再有版本列，发布时也不再生成）；
- * - 公告整体受「系统设置 → 功能开关 → 系统公告」控制。
- */
 
 import React, { useCallback, useEffect, useState } from 'react';
 import {
@@ -42,17 +26,14 @@ const AnnouncementList: React.FC = () => {
   const [items, setItems] = useState<AnnouncementItem[]>([]);
   const [loading, setLoading] = useState(true);
 
-  // 查看弹窗
   const [viewItem, setViewItem] = useState<AnnouncementItem | null>(null);
   const [viewOpen, setViewOpen] = useState(false);
 
-  // 发布 / 编辑
   const [form] = Form.useForm<{ title: string; content: string }>();
   const [editorOpen, setEditorOpen] = useState(false);
   const [editing, setEditing] = useState<AnnouncementItem | null>(null);
   const [saving, setSaving] = useState(false);
 
-  // 超级管理员：多角色账号按角色集合判断
   const isSuperAdmin = !!user?.roles?.some((r) => r.name === 'admin_manager')
     || user?.role === 'admin_manager';
 
@@ -69,7 +50,6 @@ const AnnouncementList: React.FC = () => {
 
   useEffect(() => { void load(); }, [load]);
 
-  /** 点击标题：拉取正文后打开弹窗（列表不返回正文） */
   const openView = async (row: AnnouncementItem) => {
     try {
       const detail = await getAnnouncement(row.id);
@@ -162,8 +142,6 @@ const AnnouncementList: React.FC = () => {
     {
       title: '操作',
       key: 'action',
-      // [调整 2026-12-10] 超管 170 → 190：该行有「查看 / 编辑」两个带图标按钮
-      // 加一个纯图标删除按钮，实测约 158px 内容，加内边距需 182px。
       width: isSuperAdmin ? 190 : 90,
       render: (_: unknown, row: AnnouncementItem) => (
         <Space size={2}>
@@ -212,7 +190,7 @@ const AnnouncementList: React.FC = () => {
         </div>
       </section>
 
-      {/* 查看公告（历史模式：右侧抽屉打开，长公告完整展示；点击「我已阅读」记录已读） */}
+      { }
       <AnnouncementModal
         open={viewOpen}
         announcement={viewItem}
@@ -221,7 +199,7 @@ const AnnouncementList: React.FC = () => {
         onConfirmed={() => { setViewOpen(false); void load(); }}
       />
 
-      {/* 发布 / 编辑（仅超级管理员） */}
+      { }
       <Modal
         open={editorOpen}
         title={editing ? '修改公告' : '发布公告'}

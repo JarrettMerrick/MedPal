@@ -1,14 +1,4 @@
-// Copyright (c) 2026 Jarrett Merrick Zhang (zjm20@vip.qq.com)
-// Licensed under the MIT License. See LICENSE file for details.
 
-/**
- * 人员信息「待审核」提示条 + 审核操作（可复用）。
- *
- * [新增 2026-09-11] 人员信息采用「立即生效 + 追认审核」：
- * 提交后页面立刻显示最新值，此处负责在**显著位置**提示「XX 未审核」；
- * 若当前登录人恰为该变更的审核人（科室负责人/超管），同时给出「追认 / 驳回」入口，
- * 使审核既能在「信息审核」菜单集中处理，也能在人员介绍页面就地确认。
- */
 import React, { useState } from 'react';
 import { Alert, App, Button, Input, Space, Tag, Typography, theme } from 'antd';
 import { CheckOutlined, CloseOutlined, WarningOutlined } from '@ant-design/icons';
@@ -18,25 +8,18 @@ import {
   type StaffChangeItem,
 } from '../api/staffChanges';
 import { getErrorMessage } from '../utils/format';
-// [统一时间口径] 时间展示一律走 utils/time
 import { formatDateTimeStandard } from '../utils/time';
 
 const { Text } = Typography;
 const { useToken } = theme;
 
-// [统一时间口径] 原 new Date(value).toLocaleString() 会把后端无时区标记的 UTC 串
-// 按浏览器本地时区解释（显示比实际少 8 小时），统一改走 utils/time
 const formatTime = (value: string | null): string =>
   value ? formatDateTimeStandard(value) : '--';
 
 export interface StaffChangeNoticeProps {
-  /** 该人员的待审变更列表（为空则不渲染任何内容） */
   changes: StaffChangeItem[];
-  /** 审核完成后的刷新回调 */
   onReviewed?: () => void;
-  /** 是否展示「追认/驳回」按钮（默认展示，且仅对 can_review 的条目生效） */
   showActions?: boolean;
-  /** 自定义标题前缀，如「我的信息」 */
   titlePrefix?: string;
 }
 

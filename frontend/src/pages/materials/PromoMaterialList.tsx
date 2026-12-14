@@ -1,27 +1,4 @@
-// Copyright (c) 2026 Jarrett Merrick Zhang (zjm20@vip.qq.com)
-// Licensed under the MIT License. See LICENSE file for details.
 
-/**
- * 宣传物料（品牌协作 → 宣传物料）。
- *
- * [新增 2026-10-21] 需求：
- * - 集中管理医院标准宣传物料：宣传视频 / 宣传折页 / 宣传手册 / 医院 Logo /
- *   PPT 模板 / 医院照片等；
- * - 默认所有人员可查看与下载；仅品牌部员工与超级管理员可新增 / 修改 / 删除；
- * - [新增 2026-10-21] 添加方式二选一：本地上传，或直接从「文件管理」引用已上传的文件
- *   （后端复制为独立副本并记录来源，两侧删除互不影响）；
- * - [新增 2026-10-21] 每个物料支持「隐藏」：隐藏后除品牌部员工与超级管理员外均不可见
- *   （其他角色的列表不返回该物料，按 ID 直接访问也返回 404）；
- * - 物料失效后可标记为「过期物料」：
- *     · 卡片展示「过期物料 · 不可使用」标记，图片缩略图与预览均带水印；
- *     · 过期物料仅品牌部员工与超级管理员可下载（下载的是无水印原图），
- *       其他人员下载按钮置灰（后端同样会校验并返回 403）。
- *
- * 交互说明：
- * - 预览 / 缩略图 / 下载全部走后端鉴权接口，前端以 blob 转 objectURL 展示
- *   （浏览器原生 <img>/<video> 无法携带 Authorization 头）；
- * - 分类筛选选项由后端下发（与权限/校验同一份口径），前端不硬编码中文字典。
- */
 import React, { useEffect, useRef, useState } from 'react';
 import {
   App, Button, Card, Checkbox, Col, Drawer, Empty, Form, Input, Modal, Pagination, Progress,
@@ -38,18 +15,14 @@ import PageContainer from '../../components/PageContainer';
 import PageHeader from '../../components/PageHeader';
 import { useAuth } from '../../contexts/AuthContext';
 import { hasPermission, PERM_FILE_VIEW, PERM_PROMO_MANAGE } from '../../utils/permissions';
-// [新增 2026-10-21] 上传时可引用「文件管理」中已上传的文件
 import { useFeatures } from '../../contexts/FeaturesContext';
 import { listDesignFiles } from '../../api/designFiles';
 import { getErrorMessage } from '../../utils/format';
 import { formatDateTime } from '../../utils/time';
 import { downloadBlob, formatFileSize } from '../../utils/fileUtils';
-// [新增 2026-10-21] 大文件分块下载与断点续传（IndexedDB 断点 + Range 请求）
 import { resumableDownload } from '../../utils/resumableDownload';
 import type { DownloadProgress } from '../../utils/resumableDownload';
-// [新增 2026-10-21] 视频首帧截取（服务端不引入 ffmpeg，改由浏览器截帧做封面）
 import { captureVideoFrame } from '../../utils/videoCover';
-// [新增 2026-10-21] 直连静态文件：拼接 ?ftoken= 后交给浏览器原生加载（支持 Range）
 import { getOriginalUrl } from '../../utils/imageUtils';
 import {
   createPromoMaterial, createPromoMaterialFromLibrary, deletePromoMaterial,
@@ -63,7 +36,6 @@ import type {
 const { Text } = Typography;
 const { useToken } = theme;
 
-/** 上传可选类型（与后端 PROMO_EXTENSIONS 保持一致） */
 const ACCEPT_EXTENSIONS = [
   '.jpg', '.jpeg', '.png', '.webp', '.mp4', '.mov', '.webm', '.pdf', '.ppt', '.pptx',
   '.doc', '.docx', '.xls', '.xlsx', '.ai', '.psd', '.cdr', '.eps', '.zip',
@@ -71,7 +43,6 @@ const ACCEPT_EXTENSIONS = [
 
 const PAGE_SIZE = 24;
 
-/** [新增 2026-10-21] 格式标签配色（与分类标签区分，便于快速扫读物料类型） */
 const FORMAT_TAG_COLORS: Record<string, string> = {
   image: 'cyan',
   video: 'purple',
@@ -86,7 +57,6 @@ const FORMAT_TAG_COLORS: Record<string, string> = {
   zip: 'default',
 };
 
-/** 非图片物料的占位图标 */
 function categoryIcon(item: PromoMaterialItem): React.ReactNode {
   if (item.preview_type === 'video') return <VideoCameraOutlined />;
   if (item.preview_type === 'pdf') return <FilePdfOutlined />;
@@ -95,16 +65,6 @@ function categoryIcon(item: PromoMaterialItem): React.ReactNode {
   return <FileOutlined />;
 }
 
-/**
- * 物料缩略图：按需拉取（blob → objectURL），卸载时释放。
- * 过期图片由后端返回**带水印**的版本，因此这里无需额外处理。
- */
-/**
- * blob objectURL 缓存（仅用于过期 / 隐藏物料，或直连失败时的回退）。
- *
- * [新增 2026-10-21] 原先组件卸载即 revoke，导致"关掉再打开"仍要重新下载；
- * 这里按物料 ID 缓存最近 40 条，超出后淘汰最旧的并释放 URL。
- */
 const THUMB_CACHE_LIMIT = 40;
 const thumbUrlCache = new Map<number, string>();
 
@@ -124,12 +84,10 @@ const PromoThumb: React.FC<{ item: PromoMaterialItem }> = ({ item }) => {
   const [visible, setVisible] = useState(false);
   const [blobUrl, setBlobUrl] = useState(() => thumbUrlCache.get(item.id) || '');
   const [failed, setFailed] = useState(false);
-  // 默认优先直连（浏览器缓存 + 原生懒加载）；直连失败（如 ftoken 过期）时回退鉴权接口
   const [preferBlob, setPreferBlob] = useState(!item.static_thumb_path);
 
-  // 懒加载：进入视口附近才开始取图，避免首屏几十张同时发请求把带宽打满
   useEffect(() => {
-    if (item.static_thumb_path && !preferBlob) return; // 直连交给浏览器 loading="lazy"
+    if (item.static_thumb_path && !preferBlob) return; 
     const node = holderRef.current;
     if (!node) return;
     const observer = new IntersectionObserver((entries) => {
@@ -173,8 +131,6 @@ const PromoThumb: React.FC<{ item: PromoMaterialItem }> = ({ item }) => {
           alt={item.title}
           loading="lazy"
           decoding="async"
-          // [调整 2026-10-21] 一律 contain：缩略图需**完整显示**整张物料，
-          // 不能像相册封面那样裁切（宣传折页 / 手册 / Logo 被裁掉边角会误导选材）
           style={{ width: '100%', height: '100%', objectFit: 'contain' }}
           onError={() => {
             if (!preferBlob && item.static_thumb_path) setPreferBlob(true);
@@ -190,11 +146,9 @@ const PromoThumb: React.FC<{ item: PromoMaterialItem }> = ({ item }) => {
   );
 };
 
-/** 预览用的图片缓存（视频/PDF 体积大，不长期缓存） */
 const PREVIEW_CACHE_LIMIT = 6;
 const previewUrlCache = new Map<number, string>();
 
-/** 预览内容：图片 / 视频 / PDF；其余类型提示下载查看 */
 const PromoPreview: React.FC<{ item: PromoMaterialItem | null }> = ({ item }) => {
   const [url, setUrl] = useState('');
   const [loading, setLoading] = useState(false);
@@ -205,7 +159,6 @@ const PromoPreview: React.FC<{ item: PromoMaterialItem | null }> = ({ item }) =>
   useEffect(() => {
     if (!item || item.preview_type === 'none') return;
 
-    // 1) 直连：未过期且未隐藏的物料由浏览器原生流式加载（视频可拖动、图片渐进显示）
     if (item.static_preview_path && !preferBlob) {
       setUrl(getOriginalUrl(item.static_preview_path) || '');
       setLoading(false);
@@ -213,7 +166,6 @@ const PromoPreview: React.FC<{ item: PromoMaterialItem | null }> = ({ item }) =>
       return;
     }
 
-    // 2) 图片命中缓存：反复查看同一物料不再请求
     const cached = item.preview_type === 'image' ? previewUrlCache.get(item.id) : undefined;
     if (cached) {
       setUrl(cached);
@@ -250,14 +202,11 @@ const PromoPreview: React.FC<{ item: PromoMaterialItem | null }> = ({ item }) =>
 
     return () => {
       alive = false;
-      // 视频 / PDF 体积大，关闭即释放；图片交给缓存统一淘汰
       if (objectUrlRef.current) {
         URL.revokeObjectURL(objectUrlRef.current);
         objectUrlRef.current = '';
       }
     };
-    // 仅按物料 ID 重新拉取：标题等元信息变化不影响预览内容
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [item?.id, preferBlob]);
 
   if (!item) return null;
@@ -280,7 +229,6 @@ const PromoPreview: React.FC<{ item: PromoMaterialItem | null }> = ({ item }) =>
       <video
         src={url}
         controls
-        // 直连时只预加载元数据即可秒开，拖动进度再由 Range 按需取段
         preload={item.static_preview_path ? 'metadata' : 'auto'}
         style={{ width: '100%', maxHeight: '70vh' }}
         onError={() => { if (item.static_preview_path && !preferBlob) setPreferBlob(true); }}
@@ -307,7 +255,6 @@ const PromoMaterialList: React.FC = () => {
   const { isEnabled } = useFeatures();
 
   const canManage = hasPermission(user, PERM_PROMO_MANAGE);
-  // [新增 2026-10-21] 「从文件管理选择」需同时满足：文件管理开关开启 + 有 file.view 权限
   const canUseLibrary = isEnabled('file') && hasPermission(user, PERM_FILE_VIEW);
 
   const [items, setItems] = useState<PromoMaterialItem[]>([]);
@@ -319,21 +266,16 @@ const PromoMaterialList: React.FC = () => {
   const [includeExpired, setIncludeExpired] = useState(true);
   const [page, setPage] = useState(1);
 
-  // 上传
   const [uploadOpen, setUploadOpen] = useState(false);
   const [uploading, setUploading] = useState(false);
   const [fileList, setFileList] = useState<UploadFile[]>([]);
   const [uploadForm] = Form.useForm();
-  // [新增 2026-10-21] 上传进度与速度：宣传视频 / PPT 动辄数十上百 MB，
-  // 没有进度反馈时用户只能干等（甚至以为卡死）。速度按 0.3s 采样窗口平滑，
-  // 避免因分片回调密集导致数字乱跳。
   const [uploadProgress, setUploadProgress] = useState<
     { percent: number; loaded: number; total: number; speed: number } | null
   >(null);
   const uploadStatRef = useRef({
     lastLoaded: 0, lastTime: 0, speed: 0, lastPercent: -1, lastRender: 0,
   });
-  // [新增 2026-10-21] 上传方式：本地上传 / 从「文件管理」引用已上传的文件
   const [uploadMode, setUploadMode] = useState<'local' | 'library'>('local');
   const [libraryOptions, setLibraryOptions] = useState<
     Array<{ label: string; value: number; name: string }>
@@ -341,19 +283,15 @@ const PromoMaterialList: React.FC = () => {
   const [libraryLoading, setLibraryLoading] = useState(false);
   const librarySearchTimer = useRef<number | null>(null);
 
-  // 编辑
   const [editing, setEditing] = useState<PromoMaterialItem | null>(null);
   const [saving, setSaving] = useState(false);
   const [editForm] = Form.useForm();
-  // [新增 2026-10-21] 修改历史：包含「新建」与每次编辑 / 过期 / 隐藏
   const [historyOpen, setHistoryOpen] = useState(false);
   const [historyLoading, setHistoryLoading] = useState(false);
   const [historyItems, setHistoryItems] = useState<PromoMaterialHistoryItem[]>([]);
 
-  // 预览
   const [previewItem, setPreviewItem] = useState<PromoMaterialItem | null>(null);
 
-  // [新增 2026-10-21] 下载进度：大文件按 4MB 分块 + IndexedDB 断点，断线/刷新后可续传
   const [downloadTarget, setDownloadTarget] = useState<PromoMaterialItem | null>(null);
   const [downloadProgress, setDownloadProgress] = useState<DownloadProgress | null>(null);
   const [downloadError, setDownloadError] = useState('');
@@ -383,10 +321,8 @@ const PromoMaterialList: React.FC = () => {
 
   useEffect(() => {
     load();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [category, keyword, includeExpired, page]);
 
-  /** [新增 2026-10-21] 读取「文件管理」中的文件供选择（按关键词远程搜索） */
   const loadLibraryFiles = async (searchText?: string) => {
     if (!canUseLibrary) return;
     setLibraryLoading(true);
@@ -419,11 +355,9 @@ const PromoMaterialList: React.FC = () => {
       lastLoaded: 0, lastTime: 0, speed: 0, lastPercent: -1, lastRender: 0,
     };
     setUploadOpen(true);
-    // 首次打开就预取一页文件管理内容，切换过去即可直接选
     if (canUseLibrary && libraryOptions.length === 0) loadLibraryFiles();
   };
 
-  /** 切换上传方式：从文件管理进入时补齐选项 */
   const handleModeChange = (mode: 'local' | 'library') => {
     setUploadMode(mode);
     uploadForm.setFieldsValue({ library_file_id: undefined });
@@ -431,7 +365,6 @@ const PromoMaterialList: React.FC = () => {
     if (mode === 'library' && libraryOptions.length === 0) loadLibraryFiles();
   };
 
-  /** 上传进度回调：同步刷新百分比与（平滑后的）瞬时速度 */
   const handleUploadProgress = (loaded: number, total: number) => {
     const now = Date.now();
     const stat = uploadStatRef.current;
@@ -447,9 +380,7 @@ const PromoMaterialList: React.FC = () => {
       stat.lastLoaded = loaded;
       stat.lastTime = now;
     }
-    // 上传完成到服务端响应之间还有落库/缩略图环节，这里封顶 99%，成功后再置 100%
     const percent = total > 0 ? Math.min(99, Math.round((loaded / total) * 100)) : 0;
-    // 渲染节流：进度整数变化立即更新，否则最多每 200ms 刷新一次速度（大文件回调极密集）
     if (percent === stat.lastPercent && now - stat.lastRender < 200) return;
     stat.lastPercent = percent;
     stat.lastRender = now;
@@ -457,16 +388,10 @@ const PromoMaterialList: React.FC = () => {
       percent,
       loaded,
       total,
-      // 首帧尚无速度样本时显示 0（前端会隐藏该项）
       speed: stat.speed,
     });
   };
 
-  /**
-   * [新增 2026-10-21] 视频封面兜底：服务端已用 ffmpeg 抽帧，正常情况 `has_cover` 为真直接跳过；
-   * 仅当服务端缺 ffmpeg（未生成封面）时，才用浏览器截取首帧回传。
-   * 失败（浏览器不支持该编码、截帧超时等）静默降级为格式图标，不影响物料本身。
-   */
   const ensureVideoCover = async (item: PromoMaterialItem, file?: File): Promise<boolean> => {
     if (item.file_format !== 'video' || item.has_cover) return false;
     const source: File | string | null = file
@@ -485,7 +410,6 @@ const PromoMaterialList: React.FC = () => {
     try {
       const values = await uploadForm.validateFields();
 
-      // [新增 2026-10-21] 从文件管理引用：后端复制一份独立副本，无需再上传
       if (uploadMode === 'library') {
         setUploading(true);
         const created = await createPromoMaterialFromLibrary({
@@ -498,7 +422,6 @@ const PromoMaterialList: React.FC = () => {
         setUploadOpen(false);
         setPage(1);
         load();
-        // 视频：后台截帧补封面，成功后再刷新一次列表
         void ensureVideoCover(created).then((ok) => { if (ok) load(); });
         return;
       }
@@ -522,16 +445,14 @@ const PromoMaterialList: React.FC = () => {
         },
         handleUploadProgress,
       );
-      // 服务端已接收并落库：进度补到 100%，让用户明确看到"已完成"
       setUploadProgress((prev) => (prev ? { ...prev, percent: 100 } : prev));
       message.success('物料已上传');
       setUploadOpen(false);
       setPage(1);
       load();
-      // 视频：后台截帧补封面（PDF/PPTX 由后端在创建时已自动生成）
       void ensureVideoCover(created, file).then((ok) => { if (ok) load(); });
     } catch (error) {
-      if (error && typeof error === 'object' && 'errorFields' in error) return; // 表单校验失败
+      if (error && typeof error === 'object' && 'errorFields' in error) return; 
       message.error(getErrorMessage(error, '上传失败'));
     } finally {
       setUploading(false);
@@ -545,7 +466,6 @@ const PromoMaterialList: React.FC = () => {
     });
   };
 
-  /** 打开修改历史（每次编辑都是追加一条，不会覆盖新建时的记录） */
   const openHistory = async (item: PromoMaterialItem) => {
     setHistoryOpen(true);
     setHistoryLoading(true);
@@ -601,11 +521,6 @@ const PromoMaterialList: React.FC = () => {
     });
   };
 
-  /**
-   * [新增 2026-10-21] 隐藏 / 取消隐藏。
-   * 隐藏后除品牌部员工与超级管理员外均不可见（后端列表不返回、按 ID 访问 404），
-   * 文件仍保留，取消隐藏即恢复。
-   */
   const handleToggleHidden = (item: PromoMaterialItem) => {
     const next = !item.is_hidden;
     modal.confirm({
@@ -644,14 +559,6 @@ const PromoMaterialList: React.FC = () => {
     });
   };
 
-  /**
-   * 下载物料（分块 + 断点续传）。
-   *
-   * [新增 2026-10-21] 带宽小时整包下载容易断且只能从头重来：
-   * 这里按 4MB 分块请求（Range），每块完成即落 IndexedDB；
-   * 断线自动重试本块，重试仍失败时保留已下载部分，点「继续下载」从中断处续传；
-   * 即使刷新页面，下次下载也会接着上次的进度继续。
-   */
   const handleDownload = async (item: PromoMaterialItem) => {
     if (!item.can_download) {
       message.warning('过期物料仅品牌部员工与超级管理员可下载');
@@ -693,23 +600,11 @@ const PromoMaterialList: React.FC = () => {
     }
   };
 
-  /**
-   * 物料卡片（[调整 2026-10-21] 整体缩小并重排版式）。
-   *
-   * 排版约定（保证横向/纵向对齐一致）：
-   *   - 封面固定高 132px，图片 contain 完整显示；
-   *   - 标题**完整换行显示**（不省略），并预留两行高度，使同一行卡片的信息区起点对齐；
-   *   - 标签只保留「分类 + 格式」两枚，尺寸/时间/下载次数归入下方两行元信息；
-   *   - 操作区固定在卡片底部（marginTop:auto），左侧预览/下载、右侧管理操作，
-   *     用图标按钮 + Tooltip 代替文字按钮，避免换行错位；
-   *   - 说明文字不再放进卡片（原来 2 行省略即属截断），改在预览弹窗完整展示。
-   */
   const renderCard = (item: PromoMaterialItem) => (
     <Card
       key={item.id}
       size="small"
       hoverable
-      // 已隐藏：整体降透明度，配合右上角「已隐藏」标签，让管理者一眼分辨
       style={{
         height: '100%',
         display: 'flex',
@@ -753,7 +648,7 @@ const PromoMaterialList: React.FC = () => {
               过期物料 · 不可使用
             </Tag>
           )}
-          {/* 已隐藏仅管理者可见（非管理者列表本身不返回该物料） */}
+          { }
           {item.is_hidden && (
             <Tag
               color="gold"
@@ -768,7 +663,7 @@ const PromoMaterialList: React.FC = () => {
         </div>
       )}
     >
-      {/* 标题：完整显示，两行高度占位保证纵向对齐 */}
+      { }
       <Text
         strong
         style={{
@@ -782,7 +677,7 @@ const PromoMaterialList: React.FC = () => {
         {item.title}
       </Text>
 
-      {/* 标签：分类 + 自动识别的格式 */}
+      { }
       <Space size={4} wrap>
         <Tag
           color="blue"
@@ -800,13 +695,13 @@ const PromoMaterialList: React.FC = () => {
         </Tooltip>
       </Space>
 
-      {/* 元信息：两行固定文案结构，行高统一 */}
+      { }
       <div style={{ fontSize: 12, lineHeight: '18px', color: token.colorTextSecondary }}>
         <div>{item.uploader_name || item.uploader_id || '未知'} · {formatFileSize(item.file_size)}</div>
         <div>{formatDateTime(item.created_at)} · 下载 {item.download_count} 次</div>
       </div>
 
-      {/* 操作区：贴底对齐，图标按钮避免文字换行导致错位 */}
+      { }
       <div
         style={{
           display: 'flex',
@@ -857,7 +752,7 @@ const PromoMaterialList: React.FC = () => {
                 onClick={() => handleToggleExpired(item)}
               />
             </Tooltip>
-            {/* [新增 2026-10-21] 隐藏：隐藏后仅品牌部员工与超管可见 */}
+            { }
             <Tooltip title={item.is_hidden ? '取消隐藏' : '隐藏（仅品牌部与超管可见）'}>
               <Button
                 type="text"
@@ -919,7 +814,7 @@ const PromoMaterialList: React.FC = () => {
         </Space>
       </Card>
 
-      {/* [调整 2026-10-21] 缩小卡片：宽屏最多 6 列，网格间距统一使用 marginSM */}
+      { }
       <Spin spinning={loading}>
         {items.length === 0 && !loading ? (
           <Empty
@@ -948,13 +843,12 @@ const PromoMaterialList: React.FC = () => {
         )}
       </Spin>
 
-      {/* 上传物料 */}
+      { }
       <Modal
         title="添加宣传物料"
         open={uploadOpen}
         onOk={handleUpload}
         confirmLoading={uploading}
-        // 上传过程中禁止关闭弹窗：中断请求只会留下半份文件，且用户无从判断是否成功
         onCancel={() => { if (!uploading) setUploadOpen(false); }}
         okText={uploadMode === 'library' ? '添加' : '上传'}
         maskClosable={!uploading}
@@ -963,8 +857,7 @@ const PromoMaterialList: React.FC = () => {
         destroyOnHidden
       >
         <Form form={uploadForm} layout="vertical" preserve={false}>
-          {/* [新增 2026-10-21] 添加方式：本地上传 / 引用「文件管理」中已上传的文件。
-              文件管理开关关闭或无 file.view 权限时不显示切换，退化为纯本地上传。 */}
+          { }
           {canUseLibrary && (
             <Form.Item label="添加方式">
               <Segmented
@@ -1045,7 +938,7 @@ const PromoMaterialList: React.FC = () => {
           )}
         </Form>
 
-        {/* [新增 2026-10-21] 上传进度与速度：大文件上传时给到明确的进行中反馈 */}
+        { }
         {uploading && uploadProgress && (
           <div style={{ marginTop: token.marginXS }}>
             <Progress
@@ -1069,7 +962,7 @@ const PromoMaterialList: React.FC = () => {
         )}
       </Modal>
 
-      {/* 编辑物料 */}
+      { }
       <Modal
         title="编辑宣传物料"
         open={!!editing}
@@ -1102,7 +995,7 @@ const PromoMaterialList: React.FC = () => {
               <Text type="secondary" style={{ fontSize: 12 }}>
                 文件名：{editing.title}{editing.file_ext || ''}；如需替换文件，请删除后重新上传。
               </Text>
-              {/* [新增 2026-10-21] 查看/追加历史：编辑只追加变更记录，不覆盖原有轨迹 */}
+              { }
               <Button
                 type="link"
                 size="small"
@@ -1116,7 +1009,7 @@ const PromoMaterialList: React.FC = () => {
         </Form>
       </Modal>
 
-      {/* [新增 2026-10-21] 修改历史抽屉：新建 + 每次编辑 / 过期 / 隐藏全部留痕 */}
+      { }
       <Drawer
         title={editing ? `修改历史 · ${editing.title}` : '修改历史'}
         open={historyOpen}
@@ -1146,7 +1039,7 @@ const PromoMaterialList: React.FC = () => {
         )}
       </Drawer>
 
-      {/* 预览 */}
+      { }
       <Modal
         title={previewItem ? `${previewItem.title}${previewItem.is_expired ? '（过期物料 · 不可使用）' : ''}` : ''}
         open={!!previewItem}
@@ -1170,7 +1063,7 @@ const PromoMaterialList: React.FC = () => {
         width={860}
         destroyOnHidden
       >
-        {/* 卡片不再展示说明（原两行省略属截断），改在预览弹窗完整呈现 */}
+        { }
         {previewItem?.description && (
           <Text
             type="secondary"
@@ -1182,7 +1075,7 @@ const PromoMaterialList: React.FC = () => {
         <PromoPreview item={previewItem} />
       </Modal>
 
-      {/* [新增 2026-10-21] 下载进度：分块下载 + 断点续传（中断后点「继续下载」） */}
+      { }
       <Modal
         title={downloadTarget ? `正在下载 · ${downloadTarget.title}` : '下载物料'}
         open={!!downloadTarget}

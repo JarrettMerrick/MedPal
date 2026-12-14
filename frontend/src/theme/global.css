@@ -1,47 +1,22 @@
-/* Copyright (c) 2026 Jarrett Merrick Zhang (zjm20@vip.qq.com) */
-/* Licensed under the MIT License. See LICENSE file for details. */
 
-/**
- * 全局样式覆盖
- * ============
- * 保留 Tailwind 工具类（flex/grid/spacing），补充 Ant Design 组件的微调样式。
- * 注：Tailwind 用于页面级布局和响应式断点，Ant Design 负责组件内部样式。
- */
 
-/* Ant Design 全局微调 */
 .ant-layout {
   min-height: 100vh;
 }
 
-/**
- * [调整 2026-09-19] 移除 `overflow-x: auto`：
- * antd Table 在设置 scroll.x 时已由内部的 .ant-table-content 负责横向滚动，
- * 外层再加一层滚动容器属冗余，并可能在部分场景叠加出第二条滚动条。
- * 这里只做宽度约束，滚动交由组件自身处理。
- */
 .ant-table-wrapper {
   max-width: 100%;
 }
 
-/**
- * [调整 2026-10-20] 表格铺满容器：
- * 该规则原先只写在 neumorphism.css（限定 [data-ui-style='neu']），
- * 经典模式下表格不会撑满，列宽合计偏小时右侧留白、偏大时挤压列内容。
- * 提升为全局规则，两种界面风格口径一致。
- */
 .ant-table-wrapper table {
   width: 100%;
 }
 
-/* [改进] 浅色侧边栏：去除 Sider 默认深色背景，保持纯白 + 细边框 */
-/* [改造 2026-09-19] 色值改引用拟物变量：拟物模式下与底同色并去边框（见 neumorphism.css），
-   经典模式下自动退回白色 + 细边框 */
 .ant-layout-sider {
   background: var(--bg-surface) !important;
   border-right: 1px solid var(--line-softer);
 }
 
-/* [改进] 侧边栏菜单选中态：左侧 3px 医疗青蓝竖条（仅在非折叠态显示） */
 .ant-menu-inline .ant-menu-item-selected::before {
   content: '';
   position: absolute;
@@ -54,8 +29,6 @@
   background: var(--accent);
 }
 
-/* [修复 2026-09-07] 含选中子项的父级子菜单标题（如「标识平面」「标识设置」）：
-   与叶子选中态一致的浅绿底纹（colorPrimaryBg）+ 左侧青蓝竖条，保证视觉一致 */
 .ant-menu-inline .ant-menu-submenu-selected > .ant-menu-submenu-title {
   position: relative;
   background-color: var(--accent-soft);
@@ -73,16 +46,12 @@
   background: var(--accent);
 }
 
-/* [改进] 分组标题与菜单项之间的留白更舒展 */
 .ant-menu-item-group-title {
   padding: 16px 16px 6px;
   font-size: 12px;
   letter-spacing: 0.5px;
 }
 
-/* [改进] 卡片浮起效果 — 三层深色阴影 + 微上浮，低调内敛 */
-/* [改造 2026-09-19] 硬编码色改引用变量：拟物模式下边框弱化、圆角加大、
-   hover 换用双向阴影（见 neumorphism.css），经典模式下自动退回原观感 */
 .ant-card-hoverable {
   transition: transform var(--ease-neu),
               box-shadow var(--ease-neu),
@@ -101,21 +70,6 @@
   background-color: var(--accent-soft);
 }
 
-
-/* ==================== 院区级联管理页（院区 / 楼栋 / 楼层 / 区域） ==================== */
-/**
- * [新增 2026-09-17] 原布局为「三列 + 第三列上下堆叠楼层与区域」，视觉上参差不齐。
- * 现改为**四栏级联**（Miller Columns）：四栏等宽等高、结构完全对称，
- * 依次选择父级后刷新下一栏；窄屏由栅格自动降级为两栏 / 单栏。
- *
- * 「齐平」的实现要点：
- *   1) Row 使用 align="stretch"，卡片 height:100% —— 四栏顶边与底边对齐；
- *   2) 每栏的标题区、父级提示行、搜索行高度固定 —— 列表起点对齐；
- *   3) 列表区 min-height 一致，超出滚动 —— 列表高度对齐。
- */
-
-/* [调整 2026-12-11] Card → panel：外观由 .panel 提供（白底 + 发丝线 + 圆角），
-   这里只保留级联栏自身的布局职责（等高、纵向排列） */
 .campus-cascade__panel {
   display: flex;
   flex-direction: column;
@@ -123,7 +77,6 @@
   margin-bottom: 0;
 }
 
-/* 栏头：图标 + 标题 + 计数 + 新增按钮（48px 对齐 panel__head 节奏，保证四栏对齐） */
 .campus-cascade__head {
   display: flex;
   align-items: center;
@@ -151,12 +104,7 @@
   margin-left: auto;
 }
 
-/* 父级提示行：显示当前父级名称 / 未选择提示（最小高度固定） */
 .campus-cascade__parent {
-  /* [改造 2026-09-19] 去掉 nowrap + ellipsis 截断，改为允许换行完整展示：
-     上一级名称可能较长（如「门诊医技楼东区住院部」），原先被截成省略号后
-     用户无法确认自己选中的是哪一个父级，是"看不清信息"的主要来源之一。
-     改为最小高度而非固定高度，换行时仍能自然对齐。 */
   display: flex;
   align-items: flex-start;
   gap: 6px;
@@ -170,13 +118,11 @@
   overflow-wrap: anywhere;
 }
 
-/* 搜索行（高度固定） */
 .campus-cascade__search {
   flex: none;
   padding: 8px 16px;
 }
 
-/* 列表区：等高等宽 + 超出滚动 */
 .campus-cascade__list {
   flex: 1 1 auto;
   min-height: 320px;
@@ -187,7 +133,6 @@
   padding: 0 4px 12px;
 }
 
-/* 分栏加载态：切换上级时只有受影响的栏出现，避免四栏一起闪烁 */
 .campus-cascade__loading {
   display: flex;
   flex-direction: column;
@@ -200,7 +145,6 @@
   font-size: 12.5px;
 }
 
-/* 空状态：未选择父级 / 暂无数据（撑满列表区，避免留下空白） */
 .campus-cascade__empty {
   display: flex;
   flex-direction: column;
@@ -219,13 +163,8 @@
   color: var(--text-placeholder);
 }
 
-/* ---------- 列表项 ---------- */
 .cascade-item {
   position: relative;
-  /* [改造 2026-09-19] 内边距 9/8/12 → 11/12/14：条目本身更舒展，
-     左侧多留 2px 给选中态的品牌色竖条，避免竖条与文字贴在一起。
-     条目间距 2px → 6px：原先几乎贴在一起，多条并列时难以分辨"一条到哪结束"，
-     与「信息之间保持明确间距」的要求不符。 */
   padding: 11px 12px 11px 14px;
   border-radius: 10px;
   cursor: pointer;
@@ -240,7 +179,6 @@
 .cascade-item.is-selected {
   background: var(--accent-soft);
 }
-/* 选中态：左侧品牌色竖条（与全局菜单选中态一致） */
 .cascade-item.is-selected::before {
   content: '';
   position: absolute;
@@ -259,9 +197,6 @@
 
 .cascade-item__main {
   display: flex;
-  /* [改造 2026-09-19] align-items center → flex-start：
-     标题现在允许换行，多行时操作按钮贴顶更自然（不再随文字高度上下浮动），
-     同时保证「标题 / 已禁用标签 / 按钮」三者的第一行基线对齐。 */
   align-items: flex-start;
   gap: 8px;
 }
@@ -272,9 +207,6 @@
   font-weight: 500;
   line-height: 1.45;
   color: var(--text-1);
-  /* [改造 2026-09-19] 去掉 nowrap + ellipsis：条目名称必须**完整可见**，
-     不允许隐藏/截断/省略。超长名称在此自然折行；
-     break-word 保证连续长串（如"3号楼B2层设备区"这类无空格文本）也能断开。 */
   white-space: normal;
   word-break: break-word;
   overflow-wrap: anywhere;
@@ -287,13 +219,11 @@
   font-size: 11px;
   line-height: 16px;
   padding: 0 5px;
-  /* 与标题首行基线对齐（主行已改为 flex-start，加一点上边距避免标签"顶"在文字上） */
   margin-top: 1px;
   border-radius: 4px;
   background: var(--accent-soft);
   color: var(--text-3);
 }
-/* 操作按钮：悬停 / 选中 / 聚焦时显示，保持列表干净 */
 .cascade-item__actions {
   flex: none;
   display: inline-flex;
@@ -305,15 +235,12 @@
 .cascade-item:focus-within .cascade-item__actions {
   opacity: 1;
 }
-/* 触屏设备没有 hover：操作按钮常显，避免无法编辑 */
 @media (hover: none) {
   .cascade-item__actions {
     opacity: 1;
   }
 }
 .cascade-item__meta {
-  /* [改造 2026-09-19] 去掉截断 + 放宽与标题的间距：
-     元信息（编码/数量等）同样要求完整展示，不再折成省略号。 */
   margin-top: 4px;
   font-size: 12px;
   line-height: 1.5;
@@ -322,11 +249,6 @@
   word-break: break-word;
   overflow-wrap: anywhere;
 }
-
-/* ==================== 文件管理页（文件库） ==================== */
-/**
- * [新增 2026-09-17] 设计文件集中管理：左侧分类树 + 右侧检索与列表 + 详情抽屉。
- */
 
 .file-category-card.ant-card {
   height: 100%;
@@ -340,8 +262,6 @@
   gap: 0;
 }
 
-/* [调整 2026-12-11] 分类栏行式重排：胶囊悬停块 → 发丝线分行（与 .queue 行节奏一致），
-   选中态补 3px 品牌竖条（与侧栏菜单 / 级联栏选中语言统一） */
 .file-category-tree__virtual {
   display: flex;
   flex-direction: column;
@@ -405,9 +325,6 @@
   line-height: 1.7;
 }
 
-/* [调整 2026-09-17] 分类沿用标识分类后为**只读列表**（原树形节点与增删改按钮样式已移除） */
-/* [调整 2026-12-10] 「维护」由 <Link> 改为 <button>（改为打开分类管理弹窗），
-   补最小重置样式，避免出现浏览器默认按钮的边框与背景 */
 .file-category-tree__manage {
   font-size: 12px;
   color: var(--accent);
@@ -444,7 +361,6 @@
   color: var(--accent);
   font-weight: 500;
 }
-/* 已禁用的分类：历史文件可能仍归属其中，弱化但保持可见可选 */
 .file-category-item.is-inactive .file-category-item__name {
   color: var(--text-3);
 }
@@ -458,7 +374,6 @@
 .file-category-item__name {
   flex: 1 1 auto;
   min-width: 0;
-  /* [调整 2026-12-11] 与级联栏同口径：名称完整可见，超长自然换行，不省略 */
   white-space: normal;
   word-break: break-word;
   overflow-wrap: anywhere;
@@ -479,7 +394,6 @@
   line-height: 16px;
   padding: 0 5px;
   border-radius: 4px;
-  /* [调整 2026-12-11] 硬编码琥珀色 → warn token（WEB-11 色值走 token） */
   color: var(--warn);
   background: var(--warn-soft);
 }
@@ -489,7 +403,6 @@
   font-variant-numeric: tabular-nums;
 }
 
-/* 列表元信息与批量工具栏 */
 .file-list__meta {
   margin-bottom: 8px;
   font-size: 12.5px;
@@ -506,7 +419,6 @@
   border-radius: 8px;
 }
 
-/* 缩略图与文件名单元格 */
 .file-thumb {
   width: 56px;
   height: 56px;
@@ -537,7 +449,6 @@
   font-weight: 500;
 }
 
-/* 详情抽屉：预览与表单区 */
 .file-preview {
   display: flex;
   align-items: center;
@@ -561,7 +472,6 @@
   border-radius: 8px;
   background: #fff;
 }
-/* [调整 2026-12-11] 详情抽屉行式重排：定义行 = 左标签 / 右值 + 发丝线分行（44px 节奏） */
 .file-detail__section {
   display: flex;
   flex-direction: column;
@@ -595,25 +505,12 @@
   flex-wrap: wrap;
 }
 
-/* 响应式 - 小屏幕表格字号缩小 */
 @media (max-width: 768px) {
   .ant-table {
     font-size: 12px;
   }
 }
 
-/* ==================== 页面内容区：响应式留白 + 横向溢出防护 ==================== */
-/**
- * [新增 2026-09-19] 目标：任何页面都不出现**页面级**横向滚动条
- * （表格/代码块超宽时，由这些容器**自身内部**滚动消化）。
- *
- * 说明：真正的根因已在 Layout.tsx 修复（为 Content 加 `min-width: 0`，
- * 解除 flex 子项不收缩的限制）。此处只负责按屏宽收紧留白 ——
- * 小屏上固定 24px 的左右留白会显著挤占可用宽度，进而加剧横向溢出。
- *
- * 刻意**不使用** `body { overflow-x: hidden }`：该属性会创建新的滚动容器，
- * 导致顶栏的 `position: sticky` 失效（页面滚动时顶栏不再吸顶）。
- */
 .app-content {
   padding: 24px;
   min-width: 0;
@@ -629,27 +526,10 @@
   }
 }
 
-/* [调整 2026-10-20] 删除此处重复的 .ant-table-wrapper 规则（文件顶部已有，
-   重复声明不会报错但会掩盖后续维护时的口径差异） */
-
-/* ==================== 开关：未选中轨道与禁用态可读性（[修复 2026-12-10]） ====================
- * 问题：antd 开关的未选中轨道取 `colorTextQuaternary`（浅灰 #bfbfbf 量级），
- *   而开关内嵌文字（checkedChildren / unCheckedChildren）恒为白色。
- *   浅色主题下白字压浅灰底，对比度约 1.8:1 —— 「已关闭」这类文字几乎不可见。
- * 处理：未选中轨道统一改用 `--switch-off-bg`（浅色 #6b7280，白字 4.83:1 AA；
- *   深色 #39434b），选中态仍由品牌强调色表达，语义不变。
- * 覆盖范围：本规则不区分 ui-style，经典 / 拟物与浅 / 深四种组合一并生效；
- *   全站所有带内嵌文字的开关（已开启/已关闭、启用/禁用、是/否、开启/关闭）同受益。
- * 说明：antd 运行时注入的规则被 `:where()` 包裹（零优先级），这里用 `!important`
- *   确保不受注入顺序影响；拟物层只负责凹陷阴影，不再改背景色。
- */
 .ant-switch:not(.ant-switch-checked) {
   background: var(--switch-off-bg, #6b7280) !important;
 }
 
-/* 禁用态：antd 默认对整体施加 opacity（约 0.4），轨道与文字被一起向页底褪色，
- *   灰轨白字的对比度会掉到 1.7:1 左右，等于又变得看不清。
- *   改为保留颜色、仅弱化滑块，禁用语义由 cursor: not-allowed 承担。 */
 .ant-switch.ant-switch-disabled {
   opacity: 1 !important;
   cursor: not-allowed;
@@ -658,16 +538,6 @@
   opacity: 0.72;
 }
 
-/* ==================== 表格操作列：内容超宽时换行，避免溢出（[新增 2026-12-10]） ====================
- * 现象：表格为 table-layout: fixed，列宽是「建议值」；当单元格内容（如
- *   「编辑 / 删除」两个带图标按钮）宽于列宽时，按钮不会被裁剪，而是直接
- *   压出单元格、甚至越过卡片右边界（操作列通常是最后一列，视觉上就是
- *   「按钮跑出表格」）。
- * 处理：单元格内的按钮组允许换行并限制在单元格内 —— 正常宽度下不换行，
- *   只有在窄屏或内容变多时才折成两行，永不横向溢出。
- * 说明：`Space` 默认 flex-wrap: nowrap，这里放开；仅作用于表格单元格，
- *   不影响表单、页头等其它位置的 Space。
- */
 .ant-table-cell .ant-space {
   flex-wrap: wrap;
   max-width: 100%;

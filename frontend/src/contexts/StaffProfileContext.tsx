@@ -1,19 +1,4 @@
-// Copyright (c) 2026 Jarrett Merrick Zhang (zjm20@vip.qq.com)
-// Licensed under the MIT License. See LICENSE file for details.
 
-/**
- * 人员简介弹窗（全局单例）
- * ====================
- * [新增 2026-12-11] 需求：全站凡是显示人员的地方，姓名都可点击弹出简介
- * （照片、姓名、工号、科室、职务、职称）。
- *
- * 为什么做成 Provider 而不是每个姓名组件自带 Modal：
- *   - 一张列表页可能有几十个姓名，各自挂一个 Modal 实例既浪费又要重复管理状态；
- *   - 全局单例让"点谁看谁"只有一份状态，关闭即清空，不会出现多个弹窗叠层。
- *
- * 数据来源：getStaff(employee_id)，与人员详情页同一接口，权限由后端控制；
- * 无权限或查不到时弹窗内明确提示，不静默失败。
- */
 import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Button, Descriptions, Modal, Spin } from 'antd';
@@ -24,7 +9,6 @@ import { WORK_TYPE_HEX, WORK_TYPE_LABELS } from '../types/staff';
 import SafeImage from '../components/SafeImage';
 
 interface StaffProfileValue {
-  /** 按工号打开人员简介；工号为空时忽略 */
   openStaffProfile: (employeeId?: string | null) => void;
 }
 

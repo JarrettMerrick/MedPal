@@ -1,15 +1,4 @@
-// [新增 2026-09-09] 标识总览页（点击「标识标牌」进入）：
-// KPI 指标 / 维修概况 / 最近动态
-// [调整 2026-10-17] 按需求下线「标识状态分布」「分类分布（Top10）」「巡检提交量趋势」
-// [调整 2026-10-20] 下线「楼栋分布（Top10）」，本页不再使用 recharts
-// [改造 2026-12-11] 版面重构（数据与轮询逻辑未变）：
-//   - 4 张 KPI 卡片 → 一条「概览」面板（与工作台同一套指标语言）；
-//   - 卡片中的硬编码色值（#2F9E64 / #DC2626）→ 语义变量，只有"待处理异常 > 0"才上危险色；
-//   - 维修概况的蓝/青标签 → 一行弱化文字；
-//   - 三栏动态列表统一进面板，状态由彩底标签改为文字。
-// 实时更新：60 秒轮询（页面不可见时跳过）+ 手动刷新 + 最后更新时间
 import React, { useCallback, useEffect, useState } from 'react';
-// [修复 2026-09-17] 移除静态 message：改用 App.useApp() 实例（静态方法无法消费动态主题）
 import { App, Button, Spin, Empty, List } from 'antd';
 import {
   ReloadOutlined, MobileOutlined, ApartmentOutlined, TagsOutlined,
@@ -20,14 +9,12 @@ import type { SignageOverviewData } from '../../api/signage';
 import { hasPermission, PERM_SIGNAGE_MARKER, PERM_SIGNAGE_INSPECTION } from '../../utils/permissions';
 import { useAuth } from '../../contexts/AuthContext';
 import { formatDateTimeStandard } from '../../utils/time';
-// [新增 2026-12-11] 巡检提交人按「姓名（工号）」展示
 import { formatPersonLabel } from '../../utils/person';
 import PageContainer from '../../components/PageContainer';
 import PageHeader from '../../components/PageHeader';
 
 const POLL_INTERVAL_MS = 60_000;
 
-/** 概览中的主数字：标签在上、数值在下；可点击的指标整块响应 */
 interface KpiProps {
   label: string;
   value: number;
@@ -52,7 +39,6 @@ const Kpi: React.FC<KpiProps> = ({ label, value, danger, onClick }) => (
 );
 
 const SignageOverview: React.FC = () => {
-  // [修复 2026-09-17] 从 App context 获取 message：与全局主题、国际化保持一致
   const { message } = App.useApp();
   const navigate = useNavigate();
   const { user } = useAuth();
@@ -60,7 +46,6 @@ const SignageOverview: React.FC = () => {
   const [loading, setLoading] = useState(true);
   const [updatedAt, setUpdatedAt] = useState<string>('');
 
-  // 拉取总览聚合数据
   const fetchOverview = useCallback(async () => {
     try {
       const r = await getSignageOverview();
@@ -75,7 +60,6 @@ const SignageOverview: React.FC = () => {
 
   useEffect(() => { fetchOverview(); }, [fetchOverview]);
 
-  // [需求] 60 秒轮询自动刷新；页面不可见时跳过请求
   useEffect(() => {
     const timer = window.setInterval(() => {
       if (document.visibilityState === 'visible') fetchOverview();
@@ -117,7 +101,7 @@ const SignageOverview: React.FC = () => {
         数据每 60 秒自动刷新{updatedAt ? ` · 最后更新 ${updatedAt}` : ''}
       </p>
 
-      {/* 概览：四个指标一条线排开，点击进入对应列表 */}
+      { }
       <section className="panel">
         <div className="panel__body">
           <div className="overview">
@@ -142,7 +126,7 @@ const SignageOverview: React.FC = () => {
         </div>
       </section>
 
-      {/* 维修概况 */}
+      { }
       <section className="panel">
         <div className="panel__head">
           <span className="panel__title">维修概况</span>
@@ -162,7 +146,7 @@ const SignageOverview: React.FC = () => {
         </div>
       </section>
 
-      {/* 最近动态：维修 / 巡检 / 预警 */}
+      { }
       <div className="signage-recent">
         <section className="panel">
           <div className="panel__head">

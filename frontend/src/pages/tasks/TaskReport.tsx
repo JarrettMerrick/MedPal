@@ -1,13 +1,4 @@
-// Copyright (c) 2026 Jarrett Merrick Zhang (zjm20@vip.qq.com)
-// Licensed under the MIT License. See LICENSE file for details.
 
-/**
- * 协作需求月度汇总（品牌部）
- *
- * [新增 2026-09-30] 口径说明：以「已安装完成」任务的完成月份归集，
- * 未完成的任务不计入成本（采购/安装可能跨月，完成当月才算实际发生）。
- * 金额列仅对具备 task.view_amount 权限的角色返回（后端控制，前端不伪造）。
- */
 import React, { useCallback, useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { App, Button, Card, Col, Row, Select, Space, Table, Typography } from 'antd';
@@ -101,7 +92,7 @@ const TaskReport: React.FC = () => {
         }
       />
 
-      {/* [调整 2026-12-11] 汇总数字改用概览面板：与工作台、标识总览同一套指标语言 */}
+      { }
       <section className="panel">
         <div className="panel__body">
         <div className="overview">

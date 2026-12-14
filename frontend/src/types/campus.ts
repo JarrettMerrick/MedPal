@@ -1,6 +1,4 @@
-// [修复 2026-09-03] 院区-楼栋-楼层-区域 类型定义
 
-// ==================== 院区 ====================
 export interface Campus {
   id: number;
   name: string;
@@ -31,7 +29,6 @@ export interface CampusUpdate {
   is_active?: boolean;
 }
 
-// ==================== 楼栋 ====================
 export interface Building {
   id: number;
   campus_id: number;
@@ -63,11 +60,9 @@ export interface BuildingUpdate {
   is_active?: boolean;
 }
 
-// ==================== 楼层 ====================
 export interface Floor {
   id: number;
   building_id: number;
-  /** [调整 2026-09-17] 楼层号改为字母编号：F1/F2…（地上）、B1/B2…（地下，B1 = 地下一层） */
   floor_number: string;
   floor_name?: string;
   description?: string;
@@ -84,7 +79,6 @@ export interface Floor {
 
 export interface FloorCreate {
   building_id: number;
-  /** [调整 2026-09-17] 楼层号改为字母编号：F1/F2…（地上）、B1/B2…（地下，B1 = 地下一层） */
   floor_number: string;
   floor_name?: string;
   description?: string;
@@ -99,7 +93,6 @@ export interface FloorUpdate {
   is_active?: boolean;
 }
 
-// ==================== 区域 ====================
 export interface Area {
   id: number;
   floor_id: number;
@@ -134,7 +127,6 @@ export interface AreaUpdate {
   is_active?: boolean;
 }
 
-// ==================== 树形结构 ====================
 export interface CampusTreeNode {
   id: number;
   name: string;
@@ -150,7 +142,6 @@ export interface BuildingTreeNode {
 
 export interface FloorTreeNode {
   id: number;
-  /** [调整 2026-09-17] 楼层号改为字母编号：F1/F2…（地上）、B1/B2…（地下，B1 = 地下一层） */
   floor_number: string;
   floor_name?: string;
   children: AreaTreeNode[];
@@ -162,7 +153,6 @@ export interface AreaTreeNode {
   area_type: string;
 }
 
-// ==================== 分页响应 ====================
 export interface PaginatedResponse<T> {
   items: T[];
   total: number;

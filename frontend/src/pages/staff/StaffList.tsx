@@ -1,20 +1,4 @@
-// Copyright (c) 2026 Jarrett Merrick Zhang (zjm20@vip.qq.com)
-// Licensed under the MIT License. See LICENSE file for details.
 
-/**
- * 业务背景说明
- * ============
- * 员工列表页（卡片式），支持工种/科室筛选和关键词搜索。
- * 12 条/页，卡片布局含照片缩略图、基本信息、"查看详情"入口。
- *
- * [改造 2026-12-11] 版面与交互重构（筛选、分页、权限、URL 参数逻辑未变）：
- * - 筛选区不再套一层 Card：改为页面级筛选条（.filters），底部一根发丝线与列表分界；
- * - 卡片去掉 4px 彩色左边框与彩底 Tag：工种改为「6px 圆点 + 文字」，
- *   避免整页 4 种色块抢走注意力（工种色仍是业务语义色，只降低面积）；
- * - 姓氏首字头像由白字实底块改为浅底中性字，不再与工种色冲突；
- * - 新增右侧抽屉「人员简介」：点卡片即可就地查看照片、身份与专业方向，
- *   需要编辑、追认、修改记录时再进完整资料页（原"查看详情"仍然保留）。
- */
 
 import React, { useEffect, useState, useCallback } from 'react';
 import { useNavigate, useLocation } from 'react-router-dom';
@@ -60,7 +44,6 @@ const StaffList: React.FC = () => {
   const workTypeFilter = params.work_type;
   const deptFilter = params.dept;
 
-  // 使用 useCompositionInput 处理 IME 输入
   const {
     value: searchInputValue,
     handleChange: handleSearchChange,
@@ -70,7 +53,6 @@ const StaffList: React.FC = () => {
 
   const canAddNew = hasPermission(user, PERM_STAFF_CREATE);
 
-  // 工种变化时加载对应科室列表
   useEffect(() => {
     const category = workTypeFilter ? WORK_TYPE_DEPT_CATEGORY[workTypeFilter] || '' : '';
     if (category) {
@@ -90,7 +72,7 @@ const StaffList: React.FC = () => {
       const data = await getStaffList(params);
       setStaffList(data.items);
       setTotal(data.total);
-    } catch { /* ignore */ } finally { setLoading(false); }
+    } catch {  } finally { setLoading(false); }
   }, [page, search, workTypeFilter, deptFilter]);
 
   useEffect(() => { loadStaff(); }, [loadStaff]);
@@ -106,12 +88,10 @@ const StaffList: React.FC = () => {
     setDepartments([]);
   };
 
-  /** 完整资料页的返回路径：从列表进入详情后，「返回」回到当前筛选结果 */
   const returnState = { returnTo: location.pathname + location.search };
 
   const hasFilter = Boolean(search || workTypeFilter || deptFilter);
 
-  /** 列表项照片：优先侧面照（竖版），退回正面照；无照片时返回空串 */
   const photoOf = (staff: Staff): string => (
     getThumbnailUrl(staff.side_photo) ? (staff.side_photo ?? '') : (staff.front_photo ?? '')
   );
@@ -131,7 +111,7 @@ const StaffList: React.FC = () => {
         ) : undefined}
       />
 
-      {/* 筛选条：一行完成搜索、工种、科室与结果计数 */}
+      { }
       <div className="filters">
         <Space.Compact style={{ width: 320 }}>
           <Input
@@ -179,7 +159,7 @@ const StaffList: React.FC = () => {
         </span>
       </div>
 
-      {/* 列表 */}
+      { }
       {loading ? (
         <Flex justify="center" style={{ padding: 72 }}><Spin size="large" /></Flex>
       ) : staffList.length === 0 ? (
@@ -195,7 +175,6 @@ const StaffList: React.FC = () => {
                     <button
                       type="button"
                       className="person-card__body"
-                      /* [调整 2026-12-12] 点击卡片直接跳转完整资料页（原打开「简介」抽屉已下线） */
                       onClick={() => navigate(`/staff/${staff.employee_id}`, { state: returnState })}
                       aria-label={`查看 ${staff.name} 的完整资料`}
                     >
@@ -230,7 +209,7 @@ const StaffList: React.FC = () => {
                       </div>
                     </button>
 
-                    {/* [新增 2026-09-11] 待审核变更提示：原文案保留，改为一行弱化文字 */}
+                    { }
                     {staff.pending_change && (
                       <Tooltip
                         title={`由 ${staff.pending_change.submitted_by_name || '本人'} 提交：${staff.pending_change.change_summary || ''}`}
@@ -245,8 +224,7 @@ const StaffList: React.FC = () => {
                     )}
 
                     <div className="person-card__foot">
-                      {/* [调整 2026-12-12] 「简介」按钮删除（原抽屉预览一并下线），
-                          「完整资料」更名「查看详情」，与科室卡片口径一致 */}
+                      { }
                       <Button
                         type="text"
                         size="small"

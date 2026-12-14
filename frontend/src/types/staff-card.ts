@@ -1,5 +1,3 @@
-// Copyright (c) 2026 Jarrett Merrick Zhang (zjm20@vip.qq.com)
-// Licensed under the MIT License. See LICENSE file for details.
 
 export interface StaffCard {
   id: number;
@@ -13,7 +11,6 @@ export interface StaffCard {
   confirmed_by_name: string | null;
   confirmed_at: string | null;
   reject_reason: string | null;
-  // [改进] 当前登录用户是否可确认/拒绝该卡片（后端计算返回，用于渲染确认/拒绝按钮）
   can_confirm?: boolean;
 }
 

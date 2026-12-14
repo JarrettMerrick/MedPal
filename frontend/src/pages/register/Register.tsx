@@ -1,22 +1,4 @@
-// Copyright (c) 2026 Jarrett Merrick Zhang (zjm20@vip.qq.com)
-// Licensed under the MIT License. See LICENSE file for details.
 
-/**
- * 登录页自助注册（公开页面 /register）。
- *
- * - 仅在「账号设置 → 登录页注册」开启时可用；
- * - [调整 2026-09-17] **注册成功即可登录**（完善个人资料），
- *   审核通过后解锁该角色的完整权限；被驳回可重新提交（回显驳回原因）；
- * - 工号为 6 位数字（与后端 registration_service 的校验保持一致）。
- *
- * [改造 2026-12-11] 与登录页共用 AuthLayout 单列窄卡布局（卡片宽 560px 容纳双列表单）。
- *
- * [调整 2026-09-17 · 一屏内完成] 注册字段共 6 项，原先单列纵排使页面过高、
- * 需要滚动才能看到提交按钮。现改为**桌面双列**（工号/姓名、密码/确认密码、
- * 工种/科室各占一行两列）+ **紧凑尺寸**（标题 22、标签 13、控件 42、间距 14），
- * 整体高度约 400px，常见笔记本视口可完整呈现；
- * 窄屏（<576px）由 antd 的 Col 响应式规则自动回退为单列。
- */
 
 import React, { useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
@@ -38,7 +20,6 @@ interface RegisterFormValues {
   department: string;
 }
 
-/** 双列栅格：桌面占半宽，窄屏占满（antd 响应式断点） */
 const HALF = { xs: 24, sm: 12 } as const;
 
 const Register: React.FC = () => {
@@ -48,8 +29,6 @@ const Register: React.FC = () => {
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
   const [done, setDone] = useState<{ rejectReason: string | null } | null>(null);
-  // [新增 2026-12-09] 注册选项加载失败态：原先失败被当作「未开放自助注册」，
-  // 把网络/接口故障误报成管理员未开启注册，且没有重试入口
   const [loadError, setLoadError] = useState('');
   const [reloadTick, setReloadTick] = useState(0);
   const navigate = useNavigate();
@@ -87,12 +66,11 @@ const Register: React.FC = () => {
   };
 
   return (
-    /* 表单区加宽到 560px 以容纳双列；.auth-dense 提供注册页的紧凑排版参数 */
     <AuthLayout formWidth={560}>
       <div className="auth-dense">
-        {/* 局部统一控件高度 42px（比登录页更紧凑，保证一屏内完成填写） */}
+        { }
         <ConfigProvider theme={{ token: { controlHeightLG: 42 } }}>
-          {/* 标题区（紧凑档：主标题 22/700 + 辅助说明 13/次级灰） */}
+          { }
           <div style={{ marginBottom: 22 }}>
             <h2 className="auth-form-title">创建账号</h2>
             <p className="auth-form-subtitle">提交后即可登录完善个人资料，审核通过后解锁完整权限</p>
@@ -103,7 +81,6 @@ const Register: React.FC = () => {
               <Spin />
             </div>
           ) : loadError ? (
-            /* ⓪ [新增 2026-12-09] 注册选项加载失败：与「未开放注册」区分开，并提供重试 */
             <div>
               <Alert
                 type="error"
@@ -125,7 +102,6 @@ const Register: React.FC = () => {
               </Button>
             </div>
           ) : !options?.enabled ? (
-            /* ① 未开放自助注册 */
             <div>
               <Alert
                 type="warning"
@@ -138,10 +114,8 @@ const Register: React.FC = () => {
               </Button>
             </div>
           ) : done ? (
-            /* ② 提交成功 */
             <div>
-              {/* [调整 2026-09-17] 注册成功即可登录：账号已创建（待审核态），
-                  审核通过前仅可查看/修改个人信息，通过后解锁完整权限 */}
+              { }
               <Alert
                 type="success"
                 showIcon
@@ -162,7 +136,6 @@ const Register: React.FC = () => {
               </Button>
             </div>
           ) : (
-            /* ③ 注册表单（桌面双列 / 窄屏单列） */
             <>
               {error && (
                 <Alert
@@ -175,13 +148,12 @@ const Register: React.FC = () => {
                 />
               )}
               <Form<RegisterFormValues> form={form} onFinish={handleSubmit} layout="vertical" size="large">
-                {/* 第一行：工号 + 姓名 */}
+                { }
                 <Row gutter={16}>
                   <Col {...HALF}>
                     <Form.Item
                       label="工号（登录账号）"
                       name="employee_id"
-                      // [调整 2026-09-17] 工号规则收紧为 6 位数字（与后端 registration_service 一致）
                       rules={[
                         { required: true, message: '请输入工号' },
                         { pattern: /^\d{6}$/, message: '工号为 6 位数字' },
@@ -203,7 +175,7 @@ const Register: React.FC = () => {
                   </Col>
                 </Row>
 
-                {/* 第二行：密码 + 确认密码 */}
+                { }
                 <Row gutter={16}>
                   <Col {...HALF}>
                     <Form.Item
@@ -237,7 +209,7 @@ const Register: React.FC = () => {
                   </Col>
                 </Row>
 
-                {/* 第三行：工种 + 所属科室 */}
+                { }
                 <Row gutter={16}>
                   <Col {...HALF}>
                     <Form.Item label="工种" name="work_type" rules={[{ required: true, message: '请选择工种' }]}>
@@ -267,7 +239,6 @@ const Register: React.FC = () => {
                     htmlType="submit"
                     loading={submitting}
                     block
-                    // 阴影交由 .auth-neu 的新拟态样式统一控制（凸起 → 按压时内凹）
                     style={{ fontWeight: 600 }}
                   >
                     提交注册申请
@@ -275,7 +246,7 @@ const Register: React.FC = () => {
                 </Form.Item>
               </Form>
 
-              {/* 底部切换：与登录页的「帮助提示条」位置对应 */}
+              { }
               <div style={{ marginTop: 18, textAlign: 'center', fontSize: 13 }}>
                 <Text type="secondary">已有账号？</Text>
                 <Link to="/login" style={{ marginLeft: 4 }}>返回登录</Link>
@@ -283,7 +254,7 @@ const Register: React.FC = () => {
             </>
           )}
 
-          {/* 未开放状态下的补充说明（指引管理员如何开启） */}
+          { }
           {!loading && !done && options?.enabled === false && (
             <Text type="secondary" style={{ display: 'block', marginTop: 14, fontSize: 12.5, textAlign: 'center' }}>
               如需开通自助注册，请联系系统管理员在「账号设置」中开启

@@ -11,20 +11,13 @@ import PhotoCropper from './PhotoCropper';
 const { Text } = Typography;
 const { useToken } = theme;
 
-// ==================== 常量 ====================
 
-/** 分片大小 2MB */
 const CHUNK_SIZE = 2 * 1024 * 1024;
-/** 最大重试次数 */
 const MAX_RETRIES = 3;
-/** localStorage 键前缀 */
 const LS_KEY_PREFIX = 'chunk_upload_';
-/** 断点续传记录过期时间（7天） */
 const MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000;
-/** 最多保留记录数 */
 const MAX_RECORDS = 100;
 
-// ==================== 工具函数 ====================
 
 function formatSize(bytes: number): string {
   if (bytes < 1024) return bytes + ' B';
@@ -45,12 +38,7 @@ function getErrMsg(e: { code?: string; message?: string; response?: { status?: n
   return e.message || '上传失败';
 }
 
-// ==================== localStorage 清理 ====================
 
-/**
- * 清理过期的或超量的分片上传断点续传记录。
- * 模块加载时在浏览器环境自动执行一次。
- */
 function cleanupStaleUploadRecords(): void {
   const records: { key: string; timestamp: number }[] = [];
 
@@ -82,11 +70,9 @@ if (typeof window !== 'undefined') {
   cleanupStaleUploadRecords();
 }
 
-// ==================== 上传进度 Modal ====================
 
 interface UploadProgressModalProps {
   file: File;
-  /** [改进] 裁剪后保留的原始文件，随 multipart 上传供后端 orig_ 双存溯源 */
   originalFile?: File | null;
   entityType: 'doctor' | 'nurse' | 'technician' | 'admin' | 'specialty' | 'equipment';
   entityId: string;
@@ -140,7 +126,6 @@ const UploadProgressModal: React.FC<UploadProgressModalProps> = ({
     return initResp.data.upload_id;
   };
 
-  // ====== 核心上传逻辑（与原版一致，不修改） ======
 
   const startUpload = useCallback(async (gen?: number) => {
     cancelRef.current = false;
@@ -150,7 +135,6 @@ const UploadProgressModal: React.FC<UploadProgressModalProps> = ({
       setPhase('uploading');
       const formData = new FormData();
       formData.append('file', file);
-      // [改进] 前端裁剪照片后附带原始文件，后端以 orig_ 前缀双存供下载溯源
       if (originalFile) formData.append('original', originalFile);
 
       if (entityType === 'specialty' || entityType === 'equipment') {
@@ -219,7 +203,6 @@ const UploadProgressModal: React.FC<UploadProgressModalProps> = ({
       return;
     }
 
-    // 大文件：分片上传（含断点续传）
     try {
       const lsKey = LS_KEY_PREFIX + `${entityType}_${entityId}_${photoType}`;
       const saved = localStorage.getItem(lsKey);
@@ -306,7 +289,6 @@ const UploadProgressModal: React.FC<UploadProgressModalProps> = ({
       const completeResp = await uploadApi.post(`/upload/${uploadId}/complete`);
       const data = completeResp.data;
       const fp = data.card_photo || data.file_path;
-      // [改进] 上传完成后用响应里的 file_token 刷新本地图片访问令牌，避免刚上传的照片因令牌过期显示"文件已丢失"
       if (data.file_token) setFileToken(data.file_token);
       localStorage.removeItem(lsKey);
       setProgress(100);
@@ -354,7 +336,6 @@ const UploadProgressModal: React.FC<UploadProgressModalProps> = ({
     : status === 'success' ? '上传完成'
     : `上传分片 ${Math.min(Math.round(progress / 100 * totalChunks) + 1, totalChunks)}/${totalChunks}`;
 
-  // [改进] 使用 Ant Design Modal + Progress 组件
   return (
     <Modal
       open
@@ -383,7 +364,6 @@ const UploadProgressModal: React.FC<UploadProgressModalProps> = ({
         <Progress
           percent={progress}
           status={status === 'error' ? 'exception' : status === 'success' ? 'success' : 'active'}
-          /* [改造 2026-09-19] 进度条色改引用变量（深色下自动提亮） */
           strokeColor={status === 'error' ? 'var(--danger)' : 'var(--accent)'}
           showInfo={false}
         />
@@ -394,7 +374,6 @@ const UploadProgressModal: React.FC<UploadProgressModalProps> = ({
       </div>
 
       {errorMsg && (
-        // [调整 2026-12-09] 补充标题：同页可能并存多个上传弹窗，仅给错误正文无法判断是哪个文件
         <Alert
           message="上传失败"
           description={errorMsg}
@@ -429,11 +408,8 @@ const UploadProgressModal: React.FC<UploadProgressModalProps> = ({
   );
 };
 
-// ==================== 主组件 ====================
 
 interface PhotoUploadProps {
-  // [调整 2026-11-03] 类型放宽到实际可能的工种：此前调用方用 `as any` 绕过，
-  // 但运行时一直传的就是 technician/admin，后端按同一路径接收，行为不变。
   type: 'doctor' | 'nurse' | 'technician' | 'admin';
   employeeId: string;
   photoType: 'front' | 'side' | 'card';
@@ -441,14 +417,9 @@ interface PhotoUploadProps {
   onUploadSuccess: (photoUrl: string) => void;
   onDeleteSuccess?: () => void;
   disabled?: boolean;
-  /** [新增 2026-09-15] 是否允许删除已有照片；不传时沿用旧行为（随 disabled 取反）。
-   *  人员照片的删除属「修改人员信息」（staff.edit）权限范畴，与「照片上传」权限分离控制 */
   canDelete?: boolean;
-  /** [新增 2026-09-15] 禁用原因提示：disabled 时在组件内以 Alert 展示，
-   *  用于说明为何不可上传（如「无照片上传权限」）并给出授权路径 */
   disabledHint?: string;
   label?: string;
-  /** [改进] 裁剪宽高比（宽/高），如 3:4 传 0.75；设置后上传前弹出裁剪框（允许跳过直传原图） */
   cropAspect?: number;
 }
 
@@ -456,7 +427,6 @@ const PhotoUpload: React.FC<PhotoUploadProps> = ({
   type, employeeId, photoType, currentPhoto, onUploadSuccess, onDeleteSuccess,
   disabled = false, canDelete, disabledHint, label, cropAspect,
 }) => {
-  // [新增 2026-09-15] 删除按钮可见性：未显式传入 canDelete 时保持「非 disabled 即可删除」的旧行为
   const canDeletePhoto = canDelete ?? !disabled;
   const { token } = useToken();
   const [preview, setPreview] = useState<string | null>(currentPhoto || null);
@@ -464,11 +434,9 @@ const PhotoUpload: React.FC<PhotoUploadProps> = ({
   const [showModal, setShowModal] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [showOriginal, setShowOriginal] = useState(false);
-  // [改进] 待裁剪文件 / 裁剪后保留的原始文件 / 原图预览源（orig_ 优先）
   const [cropperFile, setCropperFile] = useState<File | null>(null);
   const [originalFile, setOriginalFile] = useState<File | null>(null);
   const [viewSrc, setViewSrc] = useState('');
-  // [改进] orig_ 候选 URL 列表与当前探测索引（扩展名与正式图可能不同，需逐级回退）
   const origCandidatesRef = useRef<string[]>([]);
   const origIndexRef = useRef(0);
 
@@ -479,7 +447,6 @@ const PhotoUpload: React.FC<PhotoUploadProps> = ({
   const thumbUrl = getThumbnailUrl(preview);
   const originalUrl = getOriginalUrl(preview);
 
-  // [改进] 查看原图时优先加载 orig_ 原始副本（多扩展名候选逐级探测）；耗尽后回退正式图
   useEffect(() => {
     if (showOriginal) {
       origCandidatesRef.current = getOriginalPreferredCandidates(preview);
@@ -515,10 +482,7 @@ const PhotoUpload: React.FC<PhotoUploadProps> = ({
     });
   };
 
-  /** 文件选择处理：校验 → 弹裁剪框（如配置）或直接上传 */
   const handleFileSelected = async (file: File) => {
-    // [修复 2026-09-15] 兜底拦截：禁用态（无「照片上传」权限）直接忽略，
-    // 防止通过拖拽等旁路触发上传流程
     if (disabled) return false;
     setError(null);
     const v = validateFile(file);
@@ -527,17 +491,15 @@ const PhotoUpload: React.FC<PhotoUploadProps> = ({
       const r = await validateResolution(file);
       if (r) { setError(r); return false; }
     }
-    // [改进] 配置了裁剪比例（正面/侧面照 3:4）时先弹裁剪框；允许跳过（取消则原图直传）
     if (cropAspect && photoType !== 'card') {
       setCropperFile(file);
       return false;
     }
     setUploadFile(file);
     setShowModal(true);
-    return false; // 阻止 antd Upload 默认上传行为
+    return false; 
   };
 
-  /** 裁剪确认：主文件 = 裁剪图（统一 3:4），原文件保留随 original 字段上传供后端双存 */
   const handleCropConfirm = (blob: Blob) => {
     const src = cropperFile;
     if (!src) return;
@@ -548,7 +510,6 @@ const PhotoUpload: React.FC<PhotoUploadProps> = ({
     setShowModal(true);
   };
 
-  /** 取消/跳过裁剪：允许直传原图 */
   const handleCropCancel = () => {
     const src = cropperFile;
     setCropperFile(null);
@@ -586,15 +547,11 @@ const PhotoUpload: React.FC<PhotoUploadProps> = ({
     }
   };
 
-  /** 下载原图（优先 orig_ 原始副本，不存在则回退正式图） */
   const downloadPhoto = async () => {
     const url = originalUrl;
     if (!url) return;
-    // [改进] 文件名后缀以数据库记录的真实路径为准（preview 含真实扩展名，如 .png），
-    // 不再写死 .jpg，避免 PNG 原图被下载成 .jpg 导致格式不匹配。
     const realExt = preview ? (preview.slice(preview.lastIndexOf('.')) || '.jpg') : '.jpg';
     const baseName = `${type}_${employeeId}_${photoType}`;
-    // [改进] 优先下载原始照片（orig_ 副本，多扩展名候选逐级探测）；旧数据无 orig_ 时回退正式图
     let downloadUrl = url;
     for (const cand of getOriginalPreferredCandidates(preview)) {
       try {
@@ -603,19 +560,16 @@ const PhotoUpload: React.FC<PhotoUploadProps> = ({
           downloadUrl = cand;
           break;
         }
-      } catch { /* ignore */ }
+      } catch {  }
     }
     try {
       const resp = await fetch(downloadUrl);
       if (!resp.ok) return;
       const blob = await resp.blob();
-      // [改进] 下载扩展名以真实内容为准（原图可能是 PNG/WebP，而非正式图的 .jpg）
       const mimeExt: Record<string, string> = { 'image/jpeg': '.jpg', 'image/png': '.png', 'image/webp': '.webp' };
       const downloadExt = mimeExt[blob.type] || realExt;
-      // [修正 2026-09-22] 改用公共 downloadBlob：原实现缺 appendChild
-      // （Firefox 下 click() 不触发下载），且 revoke 紧跟 click 之后。
       downloadBlob(blob, `${baseName}${downloadExt}`);
-    } catch { /* ignore */ }
+    } catch {  }
   };
 
   const getLabel = (): string => {
@@ -631,13 +585,11 @@ const PhotoUpload: React.FC<PhotoUploadProps> = ({
   return (
     <div>
       <div style={{ border: `1px solid ${token.colorBorder}`, borderRadius: token.borderRadius, padding: token.paddingMD }}>
-        {/* 标题栏 */}
+        { }
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: token.marginMD }}>
           <Text strong style={{ fontSize: token.fontSize }}>{getLabel()}</Text>
-          {/* [调整 2026-09-15] 删除按钮改由 canDeletePhoto 控制：人员照片删除属「修改人员信息」权限，
-              与「照片上传」权限分开，可单独授予/回收（与后端 delete_photo 校验保持一致） */}
+          { }
           {thumbUrl && onDeleteSuccess && canDeletePhoto && (
-            // [新增 2026-12-09] 删除不可恢复，增加二次确认（原实现点击即直接调用删除接口）
             <Popconfirm
               title={`确认删除${getLabel()}？`}
               description="删除后无法恢复，需要重新上传。"
@@ -653,7 +605,7 @@ const PhotoUpload: React.FC<PhotoUploadProps> = ({
           )}
         </div>
 
-        {/* 上传提示：无上传权限（disabled）时改为展示禁用原因与授权路径，避免用户反复点击无效 */}
+        { }
         {disabled ? (
           <Alert
             message={disabledHint || '当前无上传权限，仅可查看/下载现有照片'}
@@ -670,7 +622,7 @@ const PhotoUpload: React.FC<PhotoUploadProps> = ({
           />
         )}
 
-        {/* 已上传预览 或 拖拽上传区 */}
+        { }
         {thumbUrl ? (
           <div style={{ position: 'relative', marginBottom: token.marginMD }}>
             <SafeImage
@@ -693,15 +645,14 @@ const PhotoUpload: React.FC<PhotoUploadProps> = ({
               }}
               className="photo-upload-hover-actions"
             >
-              {/* [调整 2026-09-15] 下载/查看原图对所有可见者开放；仅「更换照片」需上传权限，
-                  使无「照片上传」权限的用户仍可查看与留存现有照片 */}
+              { }
               <Button size="small" icon={<DownloadOutlined />} onClick={downloadPhoto} ghost>
                 下载
               </Button>
               <Button size="small" icon={<EyeOutlined />} onClick={() => setShowOriginal(true)} ghost>
                 查看原图
               </Button>
-              {/* [改进] 通过隐藏的 Upload 触发文件选择 */}
+              { }
               {!disabled && (
                 <Button
                   size="small"
@@ -720,7 +671,6 @@ const PhotoUpload: React.FC<PhotoUploadProps> = ({
             </div>
           </div>
         ) : (
-          /* [改进] 拖拽上传区域 */
           <div
             style={{
               border: `2px dashed ${token.colorBorder}`,
@@ -741,22 +691,19 @@ const PhotoUpload: React.FC<PhotoUploadProps> = ({
             }}
             onDragOver={(e) => {
               e.preventDefault();
-              // [修复 2026-09-15] 无上传权限时不显示拖拽高亮，避免误导可上传
-              // [改造 2026-09-19] 色值改引用变量（深色下边框与高亮自动适配）
               if (!disabled) e.currentTarget.style.borderColor = 'var(--accent)';
             }}
             onDragLeave={(e) => { e.currentTarget.style.borderColor = 'var(--line-soft)'; }}
             onDrop={(e) => {
               e.preventDefault();
               e.currentTarget.style.borderColor = 'var(--line-soft)';
-              // [修复 2026-09-15] 禁用态（无「照片上传」权限）忽略拖拽，与点击/文件选择框拦截保持一致
               if (disabled) return;
               const files = e.dataTransfer.files;
               if (files.length > 0) handleFileSelected(files[0]);
             }}
           >
             <InboxOutlined style={{ fontSize: 36, color: 'var(--text-3)' }} />
-            {/* [调整 2026-09-15] 无上传权限时明确提示不可上传及授权路径，不留「可点但无反应」的困惑 */}
+            { }
             <p style={{ marginTop: 8, color: 'var(--text-3)' }}>
               {disabled ? '暂无可上传权限' : '点击或拖拽上传照片'}
             </p>
@@ -766,10 +713,8 @@ const PhotoUpload: React.FC<PhotoUploadProps> = ({
           </div>
         )}
 
-        {/* 错误提示 */}
+        { }
         {error && (
-          // [调整 2026-12-09] 标题带上照片类型：同一表单内正面/侧面/工卡三个上传组件并存，
-          // 只给错误正文时用户无法判断是哪一张照片失败
           <Alert
             message={`${getLabel()}操作失败`}
             description={error}
@@ -781,7 +726,7 @@ const PhotoUpload: React.FC<PhotoUploadProps> = ({
           />
         )}
 
-        {/* 隐藏的文件输入 */}
+        { }
         <input
           id={`photo-upload-input-${type}-${photoType}`}
           type="file"
@@ -796,7 +741,7 @@ const PhotoUpload: React.FC<PhotoUploadProps> = ({
         />
       </div>
 
-      {/* 上传进度 Modal（携带裁剪后保留的原始文件，供后端 orig_ 双存） */}
+      { }
       {showModal && uploadFile && (
         <UploadProgressModal
           file={uploadFile}
@@ -809,7 +754,7 @@ const PhotoUpload: React.FC<PhotoUploadProps> = ({
         />
       )}
 
-      {/* [改进] 照片裁剪 Modal（配置了 cropAspect 时弹出，允许跳过直传原图） */}
+      { }
       {cropperFile && cropAspect && (
         <PhotoCropper
           file={cropperFile}
@@ -819,7 +764,7 @@ const PhotoUpload: React.FC<PhotoUploadProps> = ({
         />
       )}
 
-      {/* [改进] 原图预览 Modal */}
+      { }
       <Modal
         open={showOriginal && !!originalUrl}
         onCancel={() => setShowOriginal(false)}
@@ -835,7 +780,6 @@ const PhotoUpload: React.FC<PhotoUploadProps> = ({
             style={{ maxWidth: '100%', maxHeight: '80vh', objectFit: 'contain' }}
             preview={false}
             onError={() => {
-              // [改进] 逐级探测 orig_ 候选（扩展名可能与正式图不同）；耗尽后回退正式图
               const cands = origCandidatesRef.current;
               const next = origIndexRef.current + 1;
               if (next < cands.length) {
@@ -853,7 +797,7 @@ const PhotoUpload: React.FC<PhotoUploadProps> = ({
         </div>
       </Modal>
 
-      {/* Hover 效果 CSS-in-JS */}
+      { }
       <style>{`
         .photo-upload-hover-actions:hover { opacity: 1 !important; }
         .photo-upload-dragger:hover { border-color: var(--accent) !important; }

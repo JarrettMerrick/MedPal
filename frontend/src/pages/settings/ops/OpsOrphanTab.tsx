@@ -1,22 +1,4 @@
-// Copyright (c) 2026 Jarrett Merrick Zhang (zjm20@vip.qq.com)
-// Licensed under the MIT License. See LICENSE file for details.
 
-/**
- * 自动运维 - 孤儿文件安全清理
- *
- * 「磁盘有、数据库无引用」的图片文件不会由系统直接删除，而是走人工审阅流程：
- *
- *   ① 扫描（只读，不删除不移动）→ 生成批次与完整清单，供人工审阅
- *   ② 标记（只改数据库状态，文件仍在原处）→ 进入 7 天延迟期
- *   ③ 期满 → 移入回收站（移动，不是 unlink）→ 保留 30 天
- *   ④ 期满且无人回滚 → 才真正物理删除（全流程唯一的删除入口，无手动按钮）
- *   ⑤ 任一步骤都可回滚：延迟期内撤销标记零副作用；回收站期内移回原位置
- *
- * 页面职责：把上述流程的每一步都暴露成"可审阅、可回滚"的操作入口。
- * - 扫描是只读操作，无需二次确认；标记 / 执行 / 回滚均有确认弹窗说明后果；
- * - 执行前后端会重新校验引用关系，已被重新引用的文件自动拦截；
- * - 可疑目录（命中目录级异常保护）在明细中单独标记，默认不参与"标记全部"。
- */
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   Alert, App, Button, Checkbox, Descriptions, Drawer, Empty, Image, Input, Modal, Select,
@@ -80,7 +62,6 @@ interface ItemFilters {
   keyword?: string;
 }
 
-/** 后端返回的操作结果统计 → 可读提示（只展示非零项） */
 const describeAction = (r: OrphanActionResult): string => {
   const parts: string[] = [];
   if (r.excluded) parts.push(`排除 ${r.excluded} 个`);
@@ -103,7 +84,6 @@ const OpsOrphanTab: React.FC = () => {
   const { token } = useToken();
   const canManage = hasPermission(user, PERM_SYSTEM_BACKUP);
 
-  // ── 批次列表 ──
   const [loading, setLoading] = useState(true);
   const [batches, setBatches] = useState<OrphanBatch[]>([]);
   const [total, setTotal] = useState(0);
@@ -111,7 +91,6 @@ const OpsOrphanTab: React.FC = () => {
   const [statusFilter, setStatusFilter] = useState<string | undefined>(undefined);
   const [scanning, setScanning] = useState(false);
 
-  // ── 批次明细（Drawer）──
   const [detail, setDetail] = useState<OrphanBatch | null>(null);
   const [detailLoading, setDetailLoading] = useState(false);
   const [items, setItems] = useState<OrphanItem[]>([]);
@@ -121,31 +100,26 @@ const OpsOrphanTab: React.FC = () => {
   const [itemFilters, setItemFilters] = useState<ItemFilters>({ status: 'pending' });
   const [selectedIds, setSelectedIds] = useState<number[]>([]);
 
-  // ── 图片预览（点击明细行「预览」按钮：查看文件实际内容，人工确认是否为业务文件）──
   const [previewItem, setPreviewItem] = useState<OrphanItem | null>(null);
   const previewErrNotifiedRef = useRef(false);
 
-  /** 打开预览（每次打开重置「加载失败已提示」标记，最多提示一次） */
   const openPreview = (row: OrphanItem) => {
     previewErrNotifiedRef.current = false;
     setPreviewItem(row);
   };
 
-  /** 预览加载失败提示（每次打开最多提示一次） */
   const notifyPreviewError = () => {
     if (previewErrNotifiedRef.current) return;
     previewErrNotifiedRef.current = true;
     message.warning('文件加载失败：可能已被移动或删除');
   };
 
-  // ── 标记 / 排除弹窗（含勾选项，不能使用 modal.confirm）──
   const [markOpen, setMarkOpen] = useState(false);
   const [markSuspicious, setMarkSuspicious] = useState(false);
   const [excludeOpen, setExcludeOpen] = useState(false);
   const [excludePermanent, setExcludePermanent] = useState(false);
   const [acting, setActing] = useState(false);
 
-  // ── 永久忽略清单 ──
   const [ignoreOpen, setIgnoreOpen] = useState(false);
   const [ignores, setIgnores] = useState<OrphanIgnore[]>([]);
   const [ignoreTotal, setIgnoreTotal] = useState(0);
@@ -153,7 +127,6 @@ const OpsOrphanTab: React.FC = () => {
   const [ignorePage, setIgnorePage] = useState(1);
   const [ignoreKeyword, setIgnoreKeyword] = useState('');
 
-  /** 拉取批次列表；页码与筛选值在请求成功时同步到 state（避免依赖 state 造成重复请求） */
   const fetchBatches = useCallback(async (nextPage: number, status?: string) => {
     setLoading(true);
     try {
@@ -206,7 +179,6 @@ const OpsOrphanTab: React.FC = () => {
     }
   };
 
-  /** 操作完成后：刷新批次列表 + 详情计数 + 明细（保持当前筛选与页码） */
   const afterAction = async () => {
     if (!detail) return;
     setSelectedIds([]);
@@ -229,7 +201,6 @@ const OpsOrphanTab: React.FC = () => {
     }
   };
 
-  // ── 审阅操作 ──
 
   const confirmExclude = async () => {
     if (!detail || selectedIds.length === 0) return;
@@ -250,7 +221,6 @@ const OpsOrphanTab: React.FC = () => {
     if (!detail) return;
     setActing(true);
     try {
-      // 未勾选文件 → 标记本批次全部待审阅项（可疑目录默认跳过，与后端语义一致）
       const ids = selectedIds.length > 0 ? selectedIds : null;
       const res = await markOrphanItems(detail.id, ids, markSuspicious);
       message.success(`操作完成：${describeAction(res)}`);
@@ -344,7 +314,6 @@ const OpsOrphanTab: React.FC = () => {
     }
   };
 
-  // ── 永久忽略清单 ──
 
   const loadIgnores = async (nextPage: number, keyword: string) => {
     setIgnoreLoading(true);
@@ -386,7 +355,6 @@ const OpsOrphanTab: React.FC = () => {
     });
   };
 
-  // ── 列定义 ──
 
   const batchColumns: ColumnsType<OrphanBatch> = [
     {
@@ -476,8 +444,6 @@ const OpsOrphanTab: React.FC = () => {
     {
       title: '操作',
       key: 'action',
-      // [调整 2026-12-10] 110 → 164：「取消忽略 / 下载」实测约 135px 内容，
-      // 加内边距需 159px，原 110px 会溢出。
       width: 164,
       align: 'right',
       render: (_: unknown, row) => (
@@ -500,7 +466,7 @@ const OpsOrphanTab: React.FC = () => {
               <Tag color="volcano" icon={<ExclamationCircleOutlined />}>可疑</Tag>
             </Tooltip>
           )}
-          {/* [调整 2026-10-21] 预览按类型可用：图片 / PDF / PPT / 视频；其他类型只能下载 */}
+          { }
           <Tooltip
             title={
               row.status === 'purged'
@@ -534,7 +500,6 @@ const OpsOrphanTab: React.FC = () => {
       ),
     },
     {
-      // [调整 2026-10-21] 展示文件类型 + 扩展名（原来是派生文件类别 main/thumb/orig）
       title: '类型',
       dataIndex: 'file_type_label',
       width: 120,
@@ -635,7 +600,7 @@ const OpsOrphanTab: React.FC = () => {
         )}
       />
 
-      {/* [调整 2026-12-11] 操作/筛选行改用全局 .filters；批次表包进 panel（贴边） */}
+      { }
       <div className="filters">
         <Button
           type="primary"
@@ -698,7 +663,7 @@ const OpsOrphanTab: React.FC = () => {
         「永久忽略清单」中的路径后续扫描默认不再列出（可在清单中取消忽略）。
       </Paragraph>
 
-      {/* ── 批次明细审阅 ── */}
+      { }
       <Drawer
         title={detail ? `批次 ${detail.batch_no}` : '批次明细'}
         width={1000}
@@ -867,7 +832,7 @@ const OpsOrphanTab: React.FC = () => {
         )}
       </Drawer>
 
-      {/* ── 标记确认（含可疑目录勾选）── */}
+      { }
       <Modal
         title="标记待清理"
         open={markOpen}
@@ -896,7 +861,7 @@ const OpsOrphanTab: React.FC = () => {
         </Space>
       </Modal>
 
-      {/* ── 排除确认（含永久忽略勾选）── */}
+      { }
       <Modal
         title="排除候选"
         open={excludeOpen}
@@ -917,7 +882,7 @@ const OpsOrphanTab: React.FC = () => {
         </Space>
       </Modal>
 
-      {/* ── 永久忽略清单 ── */}
+      { }
       <Modal
         title="永久忽略清单"
         open={ignoreOpen}
@@ -975,10 +940,7 @@ const OpsOrphanTab: React.FC = () => {
         </Space>
       </Modal>
 
-      {/* ── 孤儿文件预览（按需加载，不预请求）──
-          [调整 2026-10-21] 按类型渲染：图片直接显示、PDF 内嵌浏览器阅读器、
-          视频原生播放（后端 Range 支持拖动）、PPT 显示服务端渲染的首页图；
-          其他类型不提供预览，明细行只保留下载。 */}
+      { }
       <Modal
         title={previewItem
           ? `${previewItem.file_type_label}预览 · ${previewItem.rel_path.split('/').pop()}`

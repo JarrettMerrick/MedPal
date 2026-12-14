@@ -2,41 +2,11 @@
 <html lang="zh-CN">
   <head>
     <meta charset="UTF-8" />
-    <!-- [调整 2026-09-16] favicon 改为内联 data URI（品牌色圆角方块 + 医疗十字）：
-         原引用 /vite.svg 为脚手架默认图标且该文件已删除，会 404；内联后无外部图标资源，
-         也不可能夹带第三方标识。与 src/contexts/BrandingContext.tsx 的 DEFAULT_FAVICON 保持一致 -->
     <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='9' fill='%230E7F8A'/%3E%3Cpath d='M14 6.6h4v7.4h7.4v4H18v7.4h-4V18H6.6v-4H14z' fill='%23ffffff'/%3E%3C/svg%3E" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta name="robots" content="noindex, nofollow" />
     <title>MedPal信息管理系统</title>
 
-    <!--
-      启动画面（Boot Splash）
-      ====================================================================
-      [新增 2026-11-30] 服务器部署在海外，主包与 antd 依赖在生产环境有数百 KB，
-      跨洋拉取时首页会出现数秒**纯白空屏**（此时 React 尚未下载，任何 React 组件
-      都帮不上忙），用户容易误判为「系统卡死」而反复刷新，反而更慢。
-
-      因此启动画面必须写在 index.html 里、以**内联 CSS 零网络依赖**渲染：
-
-      1. 生命周期：main.tsx 在 React 首帧提交后给 #mp-splash 加 .is-hidden，
-         淡出结束即 remove。这里不需要任何脚本，也就不会与 CSP 的
-         `script-src 'self'` 冲突（内联 <script> 将来会被拦截）。
-      2. 视觉语言：[改造 2026-12-11] 删除原有的青蓝渐变底、同心圆环与 ECG 波形 ——
-         启动屏是内网用户每天都会看到的第一屏，装饰越多越像"广告页"。改为与登录页
-         同一套「纸与墨」：暖纸底 + 系统名 + 一根 2px 进度细线 + 两行弱化文案，
-         整屏只表达"正在加载"这一条信息。底色与页面底色相同，淡出时不会闪白。
-      3. 兜底：若 8 秒后仍未淡出（JS 加载失败/网络中断），自动浮出提示文案，
-         把"等待"变成"可操作的信息"，避免无限等待。
-      4. 无障碍：role="status" + aria-live="polite" 播报状态；
-         prefers-reduced-motion 下进度线改为静态满幅、兜底文案立即可见，
-         不再播放任何位移/缩放动画。
-      5. 色值：启动屏早于 tokens.css 渲染，拿不到 CSS 变量，故此处内联与
-         src/theme/tokens.css 同值的字面量（--bg-page / --text-1 / --text-2 /
-         --text-3 / --line-soft / --accent）；改 token 时须同步这里。
-      6. 系统名：与 <title> 保持一致。此时 BrandingContext 尚未加载，读不到
-         自定义单位名，只能用静态值。
-    -->
     <style>
       html,
       body {
@@ -45,9 +15,8 @@
         height: 100%;
       }
 
-      /* 启动期间 body 与启动屏同底色，避免加载瞬间闪出白边 */
       body.mp-booting {
-        background: #f1efe9; /* tokens.css --bg-page */
+        background: #f1efe9; 
       }
 
       #mp-splash {
@@ -57,8 +26,7 @@
         display: flex;
         align-items: center;
         justify-content: center;
-        background: #f1efe9; /* tokens.css --bg-page */
-        /* 时长与 main.tsx 的 SPLASH_FADE_MS = 460 配对，改一处必须同步另一处 */
+        background: #f1efe9; 
         transition: opacity 0.46s ease;
       }
 
@@ -78,23 +46,21 @@
           'Noto Sans SC', sans-serif;
       }
 
-      /* ---------- 系统名 ---------- */
       .mp-splash__name {
         font-size: 16px;
         font-weight: 600;
         line-height: 1.35;
         letter-spacing: 0.02em;
-        color: #1a1815; /* tokens.css --text-1 */
+        color: #1a1815; 
       }
 
-      /* ---------- 进度细线：品牌色滑块在发丝线上来回跑 ---------- */
       .mp-splash__bar {
         position: relative;
         width: 200px;
         height: 2px;
         margin-top: 20px;
         overflow: hidden;
-        background: #e2ded4; /* tokens.css --line-soft */
+        background: #e2ded4; 
       }
 
       .mp-splash__bar::after {
@@ -104,31 +70,29 @@
         left: 0;
         width: 40%;
         height: 100%;
-        background: #1c4a43; /* tokens.css --accent */
+        background: #1c4a43; 
         animation: mpSplashBar 1.6s ease-in-out infinite;
       }
 
-      /* ---------- 文案 ---------- */
       .mp-splash__title {
         margin-top: 20px;
         font-size: 13px;
         line-height: 1.6;
-        color: #565049; /* tokens.css --text-2 */
+        color: #565049; 
       }
 
       .mp-splash__hint {
         margin-top: 4px;
         font-size: 12px;
         line-height: 1.6;
-        color: #665f55; /* tokens.css --text-3 */
+        color: #665f55; 
       }
 
-      /* ---------- 超时兜底：8 秒后浮出可操作提示 ---------- */
       .mp-splash__fallback {
         margin-top: 18px;
         font-size: 12px;
         line-height: 1.6;
-        color: #565049; /* tokens.css --text-2 */
+        color: #565049; 
         opacity: 0;
         animation: mpSplashFallback 0.6s ease 8s forwards;
       }
@@ -153,7 +117,6 @@
         .mp-splash__fallback {
           animation: none;
         }
-        /* 进度线改为静态满幅：仍然表达"加载中"，但不再移动 */
         .mp-splash__bar::after {
           width: 100%;
           transform: none;

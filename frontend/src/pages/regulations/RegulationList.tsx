@@ -1,10 +1,4 @@
-// Copyright (c) 2026 Jarrett Merrick Zhang (zjm20@vip.qq.com)
-// Licensed under the MIT License. See LICENSE file for details.
 
-/**
- * 制度列表页，含搜索/筛选/删除确认。
- * [改进] 手写 table → Ant Design Table，手写分页/弹窗 → Pagination / Modal.confirm
- */
 
 import React, { useEffect, useState } from 'react';
 import { useNavigate, useLocation } from 'react-router-dom';
@@ -14,7 +8,6 @@ import { Table, Button, Input, Select, Tag, Typography, Space, Empty, App, Flex,
 import { PlusOutlined, EyeOutlined, EditOutlined, DeleteOutlined, LockOutlined, FilePdfOutlined } from '@ant-design/icons';
 import { getRegulations, getCategories, deleteRegulation } from '../../api/regulations';
 import type { Regulation, RegulationCategory } from '../../types/regulation';
-// [新增 2026-11-05] 制度 PDF 在线预览
 import { pickRegulationPdf } from '../../utils/regulationFile';
 import RegulationPdfPreview from '../../components/RegulationPdfPreview';
 import { formatDateTime } from '../../utils/time';
@@ -27,7 +20,6 @@ const { Text } = Typography;
 const { useToken } = theme;
 const PAGE_SIZE = 15;
 
-// [新增 2026-11-05] 审核状态展示（未发布的制度只对创建人 / 来源人 / 超管可见）
 const REVIEW_META: Record<string, { color: string; label: string; tip: string }> = {
   pending: { color: 'gold', label: '待审核', tip: '待制度来源人审核确认，确认通过后才发布' },
   approved: { color: 'green', label: '已发布', tip: '已通过制度来源人确认并发布' },
@@ -45,7 +37,6 @@ const RegulationList: React.FC = () => {
   const [total, setTotal] = useState(0);
   const [categories, setCategories] = useState<RegulationCategory[]>([]);
   const [loading, setLoading] = useState(false);
-  // [新增 2026-11-05] 在线预览的目标（制度 ID + 文件 ID）
   const [previewTarget, setPreviewTarget] = useState<{ regulationId: number; fileId: number; name: string } | null>(null);
 
   const { params, setParam, setParams } = usePageParams({
@@ -58,7 +49,6 @@ const RegulationList: React.FC = () => {
   const keyword = params.keyword;
   const categoryFilter = Number(params.category);
 
-  // 使用 useCompositionInput 处理 IME 输入
   const {
     value: keywordInputValue,
     handleChange: handleKeywordChange,
@@ -107,30 +97,18 @@ const RegulationList: React.FC = () => {
     );
   }
 
-  // [调整 2026-09-19] 列宽按库中**实际数据长度**收敛，消除整表横向滚动：
-  //   实测 制度名称 ≤9 字、版本 14 字符、创建人 3 字、类别为短词标签，
-  //   据此给各辅助列设置固定宽度，只留「制度名称」不设宽度以吸收剩余空间 ——
-  //   这样表格总宽恒等于容器宽度，不会溢出产生横向滚动条。
-  //   「制度名称」同时去掉 ellipsis 并允许换行：名称超长时换行展示，
-  //   而不是被截成省略号导致信息不可读（这是原实现的主要问题）。
   const columns = [
     { title: '序号', width: 72, render: (_: unknown, __: unknown, idx: number) => (page - 1) * PAGE_SIZE + idx + 1 },
     {
       title: '制度名称',
       dataIndex: 'name',
       key: 'name',
-      // 不设 width：作为主内容列吸收剩余空间；允许换行 + 兜底最小宽度
-      // （style 需断言为 CSSProperties，否则 'break-word' 会被推断为 string，
-      //   与 CSS 字面量类型不兼容 —— TS2322）
       onCell: () => ({
         style: { whiteSpace: 'normal', wordBreak: 'break-word', minWidth: 200 } as React.CSSProperties,
       }),
     },
-    // [调整 2026-10-20] 列宽收紧（类别 140→120、版本 150→90、最后修改 170→150），
-    // 为「制度名称」自适应列留出更多空间，1280 屏也不会横向滚动
     { title: '所属类别', dataIndex: 'category_name', key: 'category_name', width: 120, render: (v: string) => v ? <Tag color="blue">{v}</Tag> : '-' },
     {
-      // [新增 2026-11-05] 审核状态：待审核 / 已驳回仅相关人可见
       title: '状态', dataIndex: 'review_status', key: 'review_status', width: 90,
       render: (v: string | null) => {
         const meta = REVIEW_META[v || 'approved'] || REVIEW_META.approved;
@@ -141,7 +119,6 @@ const RegulationList: React.FC = () => {
     { title: '创建人', dataIndex: 'created_by', key: 'created_by', width: 100, render: (v: string) => v || '-' },
     { title: '最后修改', dataIndex: 'updated_at', key: 'updated_at', width: 150, render: (v: string) => v ? formatDateTime(v) : '-' },
     {
-      // [调整 2026-11-05] 增加「在线预览」：关联了 PDF 的制度可直接预览 PDF
       title: '操作', key: 'actions', width: 280,
       render: (_: unknown, record: Regulation) => {
         const pdf = pickRegulationPdf(record.files);
@@ -162,7 +139,7 @@ const RegulationList: React.FC = () => {
                 在线预览
               </Button>
             )}
-            {/* [新增 2026-11-05] 待审核制度须来源人确认后才可修改 */}
+            { }
             {canEdit && (record.review_status || 'approved') !== 'pending' && (
               <Button type="link" size="small" icon={<EditOutlined />} onClick={() => navigate(`/regulations/edit/${record.id}`, { state: { returnTo: location.pathname + location.search } })}>编辑</Button>
             )}
@@ -183,7 +160,6 @@ const RegulationList: React.FC = () => {
       <div className="filters">
         <Space wrap>
           <Input.Search
-            // [修复 2026-09-05] 补充 id：消除「表单元素缺少 id/name」可访问性告警
             id="regulation-search"
             placeholder="搜索制度名称..."
             value={keywordInputValue} 
@@ -223,7 +199,7 @@ const RegulationList: React.FC = () => {
         </div>
       </section>
 
-      {/* [新增 2026-11-05] PDF 在线预览弹窗 */}
+      { }
       <RegulationPdfPreview
         open={previewTarget !== null}
         regulationId={previewTarget?.regulationId}

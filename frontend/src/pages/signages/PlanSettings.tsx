@@ -1,6 +1,4 @@
-// [修复 2026-09-05] 平面设置页面：平面图资产完整 CRUD 管理（迁入标识设置菜单）
 import React, { useState, useEffect } from 'react';
-// [修复 2026-09-17] 移除静态 message：改用 App.useApp() 实例（静态方法无法消费动态主题）
 import {
   App, Card, Table, Button, Space, Modal, Form, Input, Select, Upload,
   Popconfirm, Tag, Breadcrumb, Typography, Row, Col, Image,
@@ -17,20 +15,14 @@ import type { FloorPlan } from '../../api/signage';
 import { campusApi } from '../../api/campus';
 import type { Campus, Building, Floor } from '../../types/campus';
 import SafeImage from '../../components/SafeImage';
-// [调整 2026-09-17] 楼层展示统一收敛到 utils/floor（楼层号已为 F3/B1 字母编号）
 import { floorLabel } from '../../utils/floor';
 
 const { Title, Text } = Typography;
 
-// [修复 2026-09-05] 平面类别枚举
 const CATEGORIES = ['院区平面', '楼层平面'];
 
-// [调整 2026-09-17] 原有的本地 floorLabel / floorCodeOf 已移除：
-// 楼层号本身即字母编号（F3 = 三层、B1 = 地下一层），
-// 展示统一走 utils/floor 的 floorLabel（F3-门诊层），楼层编码直接取 floor_number。
 
 const PlanSettings: React.FC = () => {
-  // [修复 2026-09-17] 从 App context 获取 message：与全局主题、国际化保持一致
   const { message } = App.useApp();
   const [plans, setPlans] = useState<FloorPlan[]>([]);
   const [loading, setLoading] = useState(false);
@@ -41,10 +33,8 @@ const PlanSettings: React.FC = () => {
   const [saving, setSaving] = useState(false);
   const [form] = Form.useForm();
 
-  // [修复 2026-09-05] 院区/楼栋级联
   const [campuses, setCampuses] = useState<Campus[]>([]);
   const [buildings, setBuildings] = useState<Building[]>([]);
-  // [修复 2026-09-05] 楼层列表：来源于院区管理，随所选楼栋级联加载
   const [floors, setFloors] = useState<Floor[]>([]);
   const [selCampusId, setSelCampusId] = useState<number | undefined>();
   const [selBuildingId, setSelBuildingId] = useState<number | undefined>();
@@ -104,13 +94,10 @@ const PlanSettings: React.FC = () => {
           const b = r.items.find((x) => x.name === record.building);
           setSelBuildingId(b?.id);
           form.setFieldsValue({ buildingId: b?.id });
-          // [修复 2026-09-05] 按所选楼栋加载院区管理中的楼层，并回填该平面图已关联的楼层
           if (b) {
             try {
               const fr = await campusApi.getFloors(b.id);
               setFloors(fr.items);
-              // 优先按 floor_id 精确匹配；历史数据仅有楼层编号时按编码兜底匹配
-              // [调整 2026-09-17] 历史数据兜底匹配：floor_code 即楼层号（F3 / B1）
               const f = (record.floor_id && fr.items.find((x) => x.id === record.floor_id))
                 || fr.items.find((x) => (x.floor_number || '') === (record.floor_code || ''));
               form.setFieldsValue({ floorId: f?.id });
@@ -151,19 +138,15 @@ const PlanSettings: React.FC = () => {
       const v = await form.validateFields();
       const campus = campuses.find((c) => c.id === selCampusId);
       const building = buildings.find((b) => b.id === selBuildingId);
-      // [修复 2026-09-05] 楼层取自院区管理中已维护的楼层记录，不再由用户手工输入
       const floor = floors.find((f) => f.id === v.floorId);
       const isFloorPlan = v.category === '楼层平面';
       const payload: Partial<FloorPlan> = {
         name: v.name,
         category: v.category,
-        // [修复 2026-09-05] 院区平面只存院区名；楼层平面额外关联楼栋与楼层
         campus: campus?.name,
-        // 显式置 null，确保从楼层平面改回院区平面时清空楼栋/楼层关联
         building: isFloorPlan ? building?.name ?? null : null,
         floor_id: isFloorPlan ? floor?.id ?? null : null,
         floor: isFloorPlan && floor ? floorLabel(floor) : null,
-        // [调整 2026-09-17] 楼层编码即楼层号本身（F3 / B1）
         floor_code: isFloorPlan && floor ? floor.floor_number : null,
         description: v.description,
       };
@@ -206,28 +189,11 @@ const PlanSettings: React.FC = () => {
     return false;
   };
 
-  /**
-   * [调整 2026-09-17] 列宽收敛，消除横向滚动。
-   *
-   * 原问题：Table 未设 tableLayout（默认 auto 布局），而「名称 / 院区·楼栋 / 描述」
-   * 三列都没有宽度 —— 名称或描述稍长就会把表格撑出容器，出现左右拖动。
-   *
-   * 处理：
-   *   1) 每列都设固定宽度（描述列由 tableLayout="fixed" 自动获得剩余空间）；
-   *   2) 名称 / 院区·楼栋 / 关联楼层 / 描述 加 ellipsis，超长以省略号收尾
-   *      （注意：auto 布局下 ellipsis 不会真正截断，必须配合列宽与 fixed 布局）；
-   *   3) Table 设 tableLayout="fixed"，严格遵守列宽，不再被内容撑宽。
-   *
-   * 固定列合计 710px，描述列在 1000px 容器下仍可分到约 290px。
-   */
   const columns = [
     {
       title: '缩略图',
       dataIndex: 'image_url',
       key: 'image_url',
-      // [调整 2026-09-19] 72 → 84：该列是全表最窄列，72px 减去左右内边距后
-      // 仅剩 48px，正好卡在表头「缩略图」三个字（约 42px）的临界点上，
-      // 稍有字号/字重变化就会溢出到相邻列。加宽到 84 后表头与缩略图都从容。
       width: 84,
       render: (url?: string) => (
         <SafeImage
@@ -276,8 +242,6 @@ const PlanSettings: React.FC = () => {
       ),
     },
     {
-      // [调整 2026-09-17] 描述为自由文本：不设宽度，由 tableLayout="fixed" 分得剩余空间，
-      // 超出以省略号收尾（原先无宽度时会被长文本撑宽整张表）
       title: '描述',
       dataIndex: 'description',
       key: 'description',
@@ -287,7 +251,6 @@ const PlanSettings: React.FC = () => {
     {
       title: '操作',
       key: 'actions',
-      // [调整 2026-12-10] 120 → 164：同款「编辑 / 删除」带图标按钮，实测需 154~162px
       width: 164,
       render: (_: unknown, r: FloorPlan) => (
         <Space size="small">
@@ -302,7 +265,7 @@ const PlanSettings: React.FC = () => {
 
   return (
     <div>
-      {/* [修复 2026-09-05] 迁移到 antd v5 的 items 写法，消除 Breadcrumb.Item 弃用告警 */}
+      { }
       <Breadcrumb
         style={{ marginBottom: 16 }}
         items={[
@@ -328,7 +291,6 @@ const PlanSettings: React.FC = () => {
       <Card>
         <Space style={{ marginBottom: 16 }} wrap>
           <Input
-            // [修复 2026-09-05] 补充 id：消除「表单元素缺少 id/name」可访问性告警
             id="plan-search"
             placeholder="搜索名称或院区"
             prefix={<SearchOutlined />}
@@ -351,8 +313,6 @@ const PlanSettings: React.FC = () => {
           dataSource={plans}
           rowKey="id"
           loading={loading}
-          // [新增 2026-09-17] 固定表格布局：严格遵守列宽，长文本由 ellipsis 截断，
-          // 不再把表格撑出容器（这是原先需要左右拖动的根因）
           tableLayout="fixed"
           pagination={{ pageSize: 10, showSizeChanger: true, showTotal: (t) => `共 ${t} 条` }}
         />
@@ -382,7 +342,6 @@ const PlanSettings: React.FC = () => {
               setBuildings([]);
             }
           }
-          // [修复 2026-09-05] 切换楼栋时级联加载该楼栋下的楼层（数据来源于院区管理）
           if ('buildingId' in changed) {
             const bid = changed.buildingId as number | undefined;
             setSelBuildingId(bid);
@@ -453,7 +412,6 @@ const PlanSettings: React.FC = () => {
                 }}
               >
                 {imagePreview ? (
-                  // [调整 2026-10-17] 选择平面图后支持点击放大，避免小图看不清楼层结构
                   <Image
                     src={imagePreview}
                     alt="预览"

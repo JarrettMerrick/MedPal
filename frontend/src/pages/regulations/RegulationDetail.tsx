@@ -1,10 +1,4 @@
-// Copyright (c) 2026 Jarrett Merrick Zhang (zjm20@vip.qq.com)
-// Licensed under the MIT License. See LICENSE file for details.
 
-/**
- * 制度详情页（含富文本渲染 + 修改历史）。
- * [改进] 手写 div → Card/Tag/Timeline，权鉴 → LockOutlined 无权限提示
- */
 
 import React, { useEffect, useState } from 'react';
 import { useNavigate, useParams, useLocation } from 'react-router-dom';
@@ -13,12 +7,9 @@ import { DownloadOutlined, EditOutlined, ClockCircleOutlined, EyeOutlined, FileP
 import { getRegulation, getRegulationHistoryDetail, fetchRegulationFileCover } from '../../api/regulations';
 import type { Regulation, RegulationHistory } from '../../types/regulation';
 import { formatDateTime } from '../../utils/time';
-// [新增 2026-11-04] 关联文件下载与大小展示
 import { downloadDesignFile, formatFileSize } from '../../utils/fileUtils';
-// [新增 2026-11-05] 制度以 PDF 为准：详情页直接展示 PDF 首页截图
 import { isPdfExt, pickRegulationPdf } from '../../utils/regulationFile';
 import RegulationPdfPreview from '../../components/RegulationPdfPreview';
-// [修复 2026-09-09] 统一富文本渲染容器：制度正文/历史版本与编辑器预览口径一致
 import RichTextContent from '../../components/RichTextContent';
 import { useAuth } from '../../contexts/AuthContext';
 import { hasPermission, PERM_REGULATION_EDIT } from '../../utils/permissions';
@@ -33,16 +24,13 @@ const RegulationDetail: React.FC = () => {
   const navigate = useNavigate();
   const location = useLocation();
   const [data, setData] = useState<Regulation | null>(null);
-  // [改进] 获取来源页面URL，用于返回按钮恢复原始状态
   const returnTo = (location.state as { returnTo?: string } | null)?.returnTo;
 
   const canEdit = hasPermission(user, PERM_REGULATION_EDIT);
   const { message } = App.useApp();
   const [loading, setLoading] = useState(true);
-  // [新增] 历史版本详情弹窗
   const [historyDetail, setHistoryDetail] = useState<RegulationHistory | null>(null);
   const [historyLoading, setHistoryLoading] = useState(false);
-  // [新增 2026-11-05] PDF 首页截图与在线预览
   const [coverUrl, setCoverUrl] = useState<string | null>(null);
   const [coverLoading, setCoverLoading] = useState(false);
   const [coverFailed, setCoverFailed] = useState(false);
@@ -67,7 +55,6 @@ const RegulationDetail: React.FC = () => {
     }
   }, [id]);
 
-  // [新增 2026-11-05] 制度以 PDF 为准：有 PDF 就不再展示富文本
   const pdfFile = pickRegulationPdf(data?.files);
 
   useEffect(() => {
@@ -97,7 +84,6 @@ const RegulationDetail: React.FC = () => {
   if (loading) return <div style={{ textAlign: 'center', padding: 48 }}><Spin size="large" /></div>;
   if (!data) return <div style={{ textAlign: 'center', padding: 48, color: 'var(--text-3)' }}>制度不存在</div>;
 
-  // [新增 2026-11-05] 审核状态（存量记录无值视为已发布）
   const reviewStatus = data.review_status || 'approved';
 
   return (
@@ -110,7 +96,7 @@ const RegulationDetail: React.FC = () => {
           : undefined}
       />
 
-      {/* [新增 2026-11-05] 审核状态提示：待审核不发布、驳回可修改后重新提交 */}
+      { }
       {reviewStatus === 'pending' && (
         <Alert
           type="warning"
@@ -130,7 +116,7 @@ const RegulationDetail: React.FC = () => {
         />
       )}
 
-      {/* 基本信息 */}
+      { }
       <Card title="基本信息" style={{ marginBottom: 16 }}>
         <Descriptions column={{ xs: 1, sm: 2 }} size="small">
           <Descriptions.Item label="制度名称"><Text strong>{data.name}</Text></Descriptions.Item>
@@ -156,7 +142,7 @@ const RegulationDetail: React.FC = () => {
         </Descriptions>
       </Card>
 
-      {/* 制度内容：[新增 2026-11-05] 有 PDF 时以 PDF 为准，直接显示首页截图 */}
+      { }
       <Card
         title={pdfFile ? '制度内容（PDF）' : '制度内容'}
         style={{ marginBottom: 16 }}
@@ -207,7 +193,7 @@ const RegulationDetail: React.FC = () => {
         )}
       </Card>
 
-      {/* [新增 2026-11-04] 关联的制度设计文件（引用文件管理，不复制） */}
+      { }
       {(data.files || []).length > 0 && (
         <Card title={`关联制度文件（${(data.files || []).length}）`} style={{ marginBottom: 16 }}>
           <List
@@ -216,7 +202,6 @@ const RegulationDetail: React.FC = () => {
             renderItem={(item) => (
               <List.Item
                 actions={[
-                  // [新增 2026-11-05] PDF 文件提供在线预览
                   ...(isPdfExt(item.file_ext) && !item.is_deleted ? [
                     <Button
                       key="preview"
@@ -253,7 +238,7 @@ const RegulationDetail: React.FC = () => {
         </Card>
       )}
 
-      {/* 修改历史 */}
+      { }
       {data.history && data.history.length > 0 && (
         <Card title="历史版本" style={{ marginBottom: 16 }}>
           <Timeline
@@ -276,7 +261,7 @@ const RegulationDetail: React.FC = () => {
         </Card>
       )}
 
-      {/* 历史版本详情弹窗 */}
+      { }
       <Modal
         open={!!historyDetail}
         title={`版本详情: ${historyDetail?.version || '-'}`}
@@ -306,7 +291,7 @@ const RegulationDetail: React.FC = () => {
         )}
       </Modal>
 
-      {/* [新增 2026-11-05] PDF 在线预览弹窗 */}
+      { }
       <RegulationPdfPreview
         open={previewFileId !== null}
         regulationId={data.id}

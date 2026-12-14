@@ -1,17 +1,4 @@
-// Copyright (c) 2026 Jarrett Merrick Zhang (zjm20@vip.qq.com)
-// Licensed under the MIT License. See LICENSE file for details.
 
-/**
- * 信息变更审核（信息审核 → 信息变更审核 Tab）。
- *
- * [新增 2026-09-11] 人员信息「立即生效 + 追认审核」的审核侧：
- * - 提交即生效（页面立刻显示最新值），此处审核 = 追认或回滚；
- * - 通过 = 追认（延迟生效字段如科室/工种此刻落库）；驳回 = 回滚到提交前旧值；
- * - 冲突提示：若该字段在提交后又被他人改动，系统**不会**自动回滚，
- *   仅提示人工核对，避免覆盖他人的合法修改；
- * - 范围：超级管理员可审全部（含超时升级件）；科室管理员仅审管辖科室的科室级变更，
- *   且任何人都不能审核自己提交的变更（禁止自审）。
- */
 import React, { useEffect, useState } from 'react';
 import { App, Alert, Button, Input, Modal, Segmented, Space, Table, Tag, Tooltip, Typography, theme } from 'antd';
 import type { ColumnsType } from 'antd/es/table';
@@ -23,9 +10,7 @@ import {
   type StaffChangeItem,
 } from '../../api/staffChanges';
 import { getErrorMessage } from '../../utils/format';
-// [统一时间口径] 时间展示一律走 utils/time
 import { formatDateTimeStandard } from '../../utils/time';
-// [新增 2026-09-15] 审核完成后刷新待审角标（Tab 与左侧「信息审核」菜单同源）
 import { useReviewBadge } from '../../contexts/ReviewBadgeContext';
 
 const { Text } = Typography;
@@ -46,23 +31,18 @@ const SOURCE_LABELS: Record<string, string> = {
   photo: '照片上传',
 };
 
-// [统一时间口径] 原 new Date(value).toLocaleString() 会把后端无时区标记的 UTC 串
-// 按浏览器本地时区解释（显示比实际少 8 小时），统一改走 utils/time
 const formatTime = (value: string | null): string =>
   value ? formatDateTimeStandard(value) : '--';
 
 const StaffChangeReview: React.FC<{ focusId?: number }> = ({ focusId }) => {
   const { message, modal } = App.useApp();
   const { token } = useToken();
-  // [新增 2026-09-15] 审核完成后刷新待审角标，使 Tab 与左侧菜单数字立即减少
   const { refresh: refreshBadge } = useReviewBadge();
   const [status, setStatus] = useState<string>('pending');
   const [page, setPage] = useState(1);
   const [total, setTotal] = useState(0);
   const [items, setItems] = useState<StaffChangeItem[]>([]);
   const [loading, setLoading] = useState(false);
-  // [调整 2026-12-09] 由单一布尔改为「正在操作的记录 ID」：
-  // 原先任一行提交时全表所有行的按钮同时 loading / disabled，看不出是哪一行在提交
   const [actingId, setActingId] = useState<number | null>(null);
   const [rejecting, setRejecting] = useState<StaffChangeItem | null>(null);
   const [reason, setReason] = useState('');
@@ -85,10 +65,8 @@ const StaffChangeReview: React.FC<{ focusId?: number }> = ({ focusId }) => {
 
   useEffect(() => {
     load();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [status, page]);
 
-  // 站内信「去审核」跳转过来时，确保停留在待审核页签
   useEffect(() => {
     if (focusId) {
       setStatus('pending');
@@ -118,7 +96,7 @@ const StaffChangeReview: React.FC<{ focusId?: number }> = ({ focusId }) => {
             message.success('已通过');
           }
           load();
-          refreshBadge(); // [新增 2026-09-15] 待审角标即时减一
+          refreshBadge(); 
         } catch (err) {
           message.error(getErrorMessage(err, '操作失败'));
         } finally {
@@ -145,7 +123,7 @@ const StaffChangeReview: React.FC<{ focusId?: number }> = ({ focusId }) => {
       setRejecting(null);
       setReason('');
       load();
-      refreshBadge(); // [新增 2026-09-15] 待审角标即时减一
+      refreshBadge(); 
     } catch (err) {
       message.error(getErrorMessage(err, '操作失败'));
     } finally {
@@ -155,7 +133,6 @@ const StaffChangeReview: React.FC<{ focusId?: number }> = ({ focusId }) => {
 
   const columns: ColumnsType<StaffChangeItem> = [
     {
-      // [调整 2026-10-20] 人员列收窄到 180，姓名/工号与科室各一行，超长走 tooltip
       title: '人员', key: 'staff', width: 180,
       render: (_, r) => (
         <div style={{ minWidth: 0 }}>
@@ -173,8 +150,6 @@ const StaffChangeReview: React.FC<{ focusId?: number }> = ({ focusId }) => {
       ),
     },
     {
-      // [调整 2026-10-20] 变更内容固定 250px：摘要单行截断，
-      // 变更字段标签只显示前 2 个 + 「+N」（完整列表进 tooltip），避免按内容撑宽表格
       title: '变更内容', key: 'summary', width: 250,
       render: (_, r) => {
         const labels = r.changed_labels || [];
@@ -223,8 +198,6 @@ const StaffChangeReview: React.FC<{ focusId?: number }> = ({ focusId }) => {
       ),
     },
     {
-      // [调整 2026-10-20] 原「审核人范围」「状态」两列合并进「审核信息」：
-      // 首行状态 + 审核层级，随后审核人/时间、驳回原因、回滚说明（均单行截断 + tooltip）
       title: '审核信息', key: 'review', width: 200,
       render: (_, r) => {
         const meta = STATUS_META[r.status] || { color: 'default', label: r.status };
@@ -273,8 +246,6 @@ const StaffChangeReview: React.FC<{ focusId?: number }> = ({ focusId }) => {
       },
     },
     {
-      // [调整 2026-10-20] 取消 fixed:'right'，表格不再横向滚动
-      // [调整 2026-12-10] 150 → 164：「追认 / 驳回」两个带图标按钮实测需 154~162px
       title: '操作', key: 'action', width: 164,
       render: (_, r) =>
         r.status === 'pending' && r.can_review ? (
@@ -325,8 +296,6 @@ const StaffChangeReview: React.FC<{ focusId?: number }> = ({ focusId }) => {
             columns={columns}
             dataSource={items}
             loading={loading}
-            // [调整 2026-10-20] 改为固定列宽布局：列宽合计（930px）小于容器可用宽度，
-            // 不再使用 max-content（它会按最长文本撑宽，导致窄屏出现横向滚动条）。
             tableLayout="fixed"
             rowClassName={(r) => (focusId && r.id === focusId ? 'ant-table-row-selected' : '')}
             pagination={{

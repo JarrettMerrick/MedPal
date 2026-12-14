@@ -1,19 +1,4 @@
-// Copyright (c) 2026 Jarrett Merrick Zhang (zjm20@vip.qq.com)
-// Licensed under the MIT License. See LICENSE file for details.
 
-/**
- * 自动运维 - 执行计划
- *
- * 把每个运维作业的「多久跑一次」交给用户配置：每天 / 每周 / 每月 / 每 N 小时，并支持停用。
- *
- * 关键约定：
- * - 所有时间均为**北京时间**：调度器时区固定 +08:00，用户填什么就是什么，无需换算；
- * - 保存后由后端**即时应用到调度器**（无需重启服务），本页展示后端回传的生效结果，
- *   `applied=false` 表示调度器未运行、配置将在下次启动时生效；
- * - 配置只存"被改过的"：默认值仍在后端注册表，避免升级时新增作业被老配置冻结；
- * - `allow_disable=false` 的作业是延迟删除机制的必经环节（到期执行 / 回收站清理），
- *   只允许改时间、不允许停用，否则已标记的文件永远不会被处理。
- */
 import React, { useCallback, useEffect, useState } from 'react';
 import {
   Alert, App, Button, Form, InputNumber, Modal, Select, Space, Switch, Table,
@@ -41,10 +26,8 @@ const MODE_OPTIONS = [
 const WEEKDAY_OPTIONS = ['周一', '周二', '周三', '周四', '周五', '周六', '周日']
   .map((label, idx) => ({ value: idx + 1, label }));
 
-// 每月日期限制在 1–28：29–31 会在小月被跳过（与后端校验一致）
 const DAY_OPTIONS = Array.from({ length: 28 }, (_, i) => ({ value: i + 1, label: `${i + 1} 日` }));
 
-/** "HH:mm" → TimePicker 需要的 dayjs（避免依赖 dayjs 的 customParseFormat 插件） */
 const parseTime = (value?: string): Dayjs => {
   const [h, m] = String(value || '02:00').split(':').map((n) => Number(n));
   return dayjs()
@@ -77,7 +60,6 @@ const OpsScheduleTab: React.FC = () => {
   const [togglingId, setTogglingId] = useState<string | null>(null);
 
   const canManage = hasPermission(user, PERM_SYSTEM_BACKUP);
-  // 弹窗内按所选周期动态显示字段（Modal 内已挂载 Form）
   const mode = Form.useWatch('mode', form) ?? 'daily';
 
   const load = useCallback(async () => {
@@ -95,7 +77,6 @@ const OpsScheduleTab: React.FC = () => {
 
   useEffect(() => { load(); }, [load]);
 
-  /** 保存结果统一提示：applied=false 时补上原因（通常是调度器未运行） */
   const notifySaved = (jobName: string, res: ScheduleSaveResult) => {
     const suffix = res.applied ? '' : `（${res.apply_message}）`;
     message.success(`「${jobName}」执行计划已保存：${res.schedule_text}${suffix}`);
@@ -111,7 +92,7 @@ const OpsScheduleTab: React.FC = () => {
     try {
       values = await form.validateFields();
     } catch {
-      return; // 校验失败：antd 已在字段下方给出提示
+      return; 
     }
 
     const schedule: OpsSchedule = {
@@ -133,7 +114,6 @@ const OpsScheduleTab: React.FC = () => {
       setEditing(null);
       await load();
     } catch (err) {
-      // 后端会校验（如"不允许停用"、"日期超出 1–28"），失败原因直接展示
       message.error(getErrorMessage(err, '保存执行计划失败'));
     } finally {
       setSaving(false);
@@ -181,7 +161,7 @@ const OpsScheduleTab: React.FC = () => {
             <Text strong>{row.name}</Text>
             {row.is_customized && (
               <Tooltip title={`默认计划：${row.default_schedule_text}`}>
-                {/* [调整 2026-12-11] 「已自定义」去色：分类标记不占状态色 */}
+                { }
                 <Tag>已自定义</Tag>
               </Tooltip>
             )}
@@ -196,7 +176,7 @@ const OpsScheduleTab: React.FC = () => {
       width: 200,
       render: (value: string, row) => (
         <Space direction="vertical" size={2}>
-          {/* [调整 2026-12-11] 计划文本去色：启停状态由「启用」列表达 */}
+          { }
           <Tag>{value}</Tag>
           {row.is_customized && (
             <Text type="secondary" style={{ fontSize: 12 }}>默认：{row.default_schedule_text}</Text>
@@ -227,8 +207,6 @@ const OpsScheduleTab: React.FC = () => {
     {
       title: '操作',
       key: 'action',
-      // [调整 2026-12-10] 190 → 232：三个带图标按钮（修改 / 恢复默认 / 刷新）
-      // 实测 61×3 + 16px 间距 + 内边距 ≈ 215~231px，原 190px 会溢出。
       width: 232,
       align: 'right',
       render: (_: unknown, row) => (
@@ -255,7 +233,6 @@ const OpsScheduleTab: React.FC = () => {
     },
   ];
 
-  // 与概览一致：按分类分组，便于按"这是备份还是清理"查找
   const grouped = Array.from(
     jobs.reduce((map, job) => {
       const list = map.get(job.category_label) || [];
@@ -293,7 +270,7 @@ const OpsScheduleTab: React.FC = () => {
       )}
 
       <Space direction="vertical" size={token.marginMD} style={{ width: '100%' }}>
-        {/* [调整 2026-12-11] 分类小卡 → panel：栏头=分类+项数，表格贴边 */}
+        { }
         {grouped.map(([categoryLabel, list]) => (
           <section className="panel" key={categoryLabel}>
             <div className="panel__head">

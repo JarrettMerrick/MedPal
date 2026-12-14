@@ -1,22 +1,4 @@
-// Copyright (c) 2026 Jarrett Merrick Zhang (zjm20@vip.qq.com)
-// Licensed under the MIT License. See LICENSE file for details.
 
-/**
- * 业务背景说明
- * ============
- * 页面统一头部（v1.1.0 布局系统）。
- * 统一所有页面的主标题层级、返回按钮、右侧操作区与底部间距：
- * - 主标题固定 level={4}（18px），margin: 0
- * - 传入 onBack 时显示「返回」文本按钮（与标题间距 12px）
- * - extra 为右侧操作区（按钮组等），自动换行适配窄屏
- * - 底部间距固定 24px（与卡片/搜索区对齐）
- *
- *
- * 使用方式：
- *   <PageHeader title="员工介绍" onBack={() => navigate(-1)} extra={<Button>新增</Button>} />
- *
- * [变更 2026-10-21] 移除 description 辅助说明：全站统一不再展示标题下方的灰色提示文字。
- */
 
 import React from 'react';
 import { Button, Flex, Space, Typography } from 'antd';
@@ -26,11 +8,8 @@ import { LAYOUT } from '../theme/tokens';
 const { Title } = Typography;
 
 interface PageHeaderProps {
-  /** 页面主标题 */
   title: string;
-  /** 返回回调；传入则显示返回按钮 */
   onBack?: () => void;
-  /** 右侧操作区（按钮组等） */
   extra?: React.ReactNode;
 }
 

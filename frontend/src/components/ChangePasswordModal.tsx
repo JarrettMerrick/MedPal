@@ -1,20 +1,4 @@
-// Copyright (c) 2026 Jarrett Merrick Zhang (zjm20@vip.qq.com)
-// Licensed under the MIT License. See LICENSE file for details.
 
-/**
- * 业务背景说明
- * ============
- * 密码修改模态框组件，支持两种模式：
- * 1. 普通模式：用户主动点击"修改密码"，可取消
- * 2. 强制模式（forceMode）：首次登录强制修改密码，不可取消，修改成功后进入系统
- * 
- * 改造说明（v1.1.0）：
- * - [改进] 手写 div 遮罩 → Ant Design Modal 组件
- * - [改进] 手写 input + useState 表单 → Ant Design Form 声明式表单
- * - [改进] 手动校验逻辑 → Form.Item rules 声明式校验
- * - [改进] 手写按钮 → Button 组件 + loading 状态
- * - 业务逻辑不变：API 调用、校验规则、密码比对
- */
 
 import React, { useState } from 'react';
 import { Modal, Form, Input, Button, Alert, Typography } from 'antd';
@@ -27,11 +11,9 @@ const { Text } = Typography;
 interface Props {
   open: boolean;
   onClose: () => void;
-  /** 首次登录强制修改模式，不允许取消 */
   forceMode?: boolean;
 }
 
-/** 密码修改表单字段类型 */
 interface ChangePwdFormValues {
   oldPassword: string;
   newPassword: string;
@@ -45,14 +27,11 @@ const ChangePasswordModal: React.FC<Props> = ({ open, onClose, forceMode }) => {
   const [loading, setLoading] = useState(false);
   const [success, setSuccess] = useState(false);
 
-  /** 提交密码修改 */
   const handleSubmit = async (values: ChangePwdFormValues) => {
     setError('');
     setLoading(true);
     try {
       const res = await changePassword(values.oldPassword, values.newPassword);
-      // [修复] 改密后后端已为当前会话重新签发令牌（其余会话因改密时间戳推进而全部失效），
-      // 立即写入内存，避免当前设备在改密成功后立刻 401 / 掉登录。
       if (res?.access_token) {
         applyAuthTokens(res.access_token, res.file_token);
       }
@@ -66,7 +45,6 @@ const ChangePasswordModal: React.FC<Props> = ({ open, onClose, forceMode }) => {
     }
   };
 
-  /** 关闭弹窗并重置状态 */
   const handleClose = () => {
     form.resetFields();
     setError('');
@@ -99,7 +77,6 @@ const ChangePasswordModal: React.FC<Props> = ({ open, onClose, forceMode }) => {
       )}
 
       {success ? (
-        /* 修改成功状态 */
         <div style={{ textAlign: 'center', padding: '24px 0' }}>
           <Text type="success" style={{ fontSize: 16, display: 'block', marginBottom: 16 }}>
             密码修改成功
@@ -112,14 +89,13 @@ const ChangePasswordModal: React.FC<Props> = ({ open, onClose, forceMode }) => {
           </Button>
         </div>
       ) : (
-        /* 修改密码表单 */
         <Form<ChangePwdFormValues>
           form={form}
           layout="vertical"
           onFinish={handleSubmit}
           size="large"
         >
-          {/* 当前用户（只读展示） */}
+          { }
           <Form.Item label="当前用户">
             <Input
               value={`${user?.employee_id} - ${user?.name}`}
@@ -127,7 +103,7 @@ const ChangePasswordModal: React.FC<Props> = ({ open, onClose, forceMode }) => {
             />
           </Form.Item>
 
-          {/* 原密码 */}
+          { }
           <Form.Item
             name="oldPassword"
             label="原密码"
@@ -138,17 +114,14 @@ const ChangePasswordModal: React.FC<Props> = ({ open, onClose, forceMode }) => {
               placeholder="请输入原密码"
               maxLength={128}
               autoFocus
-              // [修复 2026-09-05] 补充 autocomplete：消除浏览器自动填充可访问性告警
               autoComplete="current-password"
             />
           </Form.Item>
 
-          {/* 新密码 */}
+          { }
           <Form.Item
             name="newPassword"
             label="新密码"
-            // [新增 2026-12-09] 校验器读取 oldPassword，必须声明依赖，
-            // 否则「先填新密码、后改原密码」时联动规则不会重新校验
             dependencies={['oldPassword']}
             rules={[
               { required: true, message: '请输入新密码' },
@@ -168,12 +141,11 @@ const ChangePasswordModal: React.FC<Props> = ({ open, onClose, forceMode }) => {
               prefix={<LockOutlined />}
               placeholder="6-50位"
               maxLength={50}
-              // [修复 2026-09-05] 补充 autocomplete：新密码使用 new-password 提示浏览器不要回填旧密码
               autoComplete="new-password"
             />
           </Form.Item>
 
-          {/* 确认新密码 */}
+          { }
           <Form.Item
             name="confirmPassword"
             label="确认新密码"
@@ -194,17 +166,16 @@ const ChangePasswordModal: React.FC<Props> = ({ open, onClose, forceMode }) => {
               prefix={<LockOutlined />}
               placeholder="请再次输入新密码"
               maxLength={50}
-              // [修复 2026-09-05] 补充 autocomplete：新密码使用 new-password 提示浏览器不要回填旧密码
               autoComplete="new-password"
             />
           </Form.Item>
 
-          {/* 错误提示 */}
+          { }
           {error && (
             <Alert message={error} type="error" showIcon style={{ marginBottom: 16 }} />
           )}
 
-          {/* 操作按钮 */}
+          { }
           <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 12 }}>
             {!forceMode && (
               <Button onClick={handleClose}>

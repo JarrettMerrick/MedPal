@@ -1,12 +1,4 @@
-// Copyright (c) 2026 Jarrett Merrick Zhang (zjm20@vip.qq.com)
-// Licensed under the MIT License. See LICENSE file for details.
 
-/**
- * 自动运维 - 概览
- *
- * 展示全部定时运维作业：执行计划、上次结果、下次执行时间，并支持手动补跑。
- * 数据来源为后端 ops_registry（与调度器共用同一份清单，因此页面列出的即为实际调度的）。
- */
 import React, { useCallback, useEffect, useState } from 'react';
 import {
   Alert, App, Button, Space, Table, Tag, Tooltip, Typography, theme,
@@ -25,7 +17,6 @@ import { fmtDuration, fmtGiven, fmtUtcToBeijing } from '../../../utils/opsTime';
 const { Text, Paragraph } = Typography;
 const { useToken } = theme;
 
-// [调整 2026-12-11] 健康等级标记：仅预警/严重上色，正常保持中性（替代原彩色 Tag）
 const LevelFlag: React.FC<{ level?: string; label?: string }> = ({ level, label }) => {
   if (!label) return null;
   if (level === 'critical') return <span className="queue__flag">{label}</span>;
@@ -33,7 +24,6 @@ const LevelFlag: React.FC<{ level?: string; label?: string }> = ({ level, label 
   return <Text type="secondary">{label}</Text>;
 };
 
-// [调整 2026-12-11] 概览主数字：0 值弱化为次级文字（与工作台指标条同口径）
 const overviewValue = (v: number | string | undefined) => (
   <span className={(v === 0 || v === '0') ? 'overview__value overview__value--zero' : 'overview__value'}>
     {v ?? '—'}
@@ -57,7 +47,6 @@ const OpsOverviewTab: React.FC = () => {
   const load = useCallback(async () => {
     setLoading(true);
     try {
-      // 两个接口独立取值：健康指标出错不应让作业清单也打不开
       const [overview, healthData] = await Promise.all([
         getAutoOpsJobs(),
         getOpsHealth().catch(() => null),
@@ -116,7 +105,7 @@ const OpsOverviewTab: React.FC = () => {
             {!row.enabled && <Tag>已停用</Tag>}
             {row.enabled && !row.scheduled && (
               <Tooltip title="本次启动未注册到调度器（可能注册失败），该任务不会自动执行，请检查启动日志">
-                {/* [调整 2026-12-11] 彩色 Tag → 文字警示（仅问题状态上色） */}
+                { }
                 <span className="queue__flag">未注册</span>
               </Tooltip>
             )}
@@ -132,7 +121,7 @@ const OpsOverviewTab: React.FC = () => {
       render: (value: string, row) => (
         <Space direction="vertical" size={2}>
           <Space size={4} wrap>
-            {/* [调整 2026-12-11] 执行计划/自定义标记去色：分类不占状态色 */}
+            { }
             <Tag>{value}</Tag>
             {row.is_customized && (
               <Tooltip title={`默认：${row.default_schedule_text}`}>
@@ -155,7 +144,7 @@ const OpsOverviewTab: React.FC = () => {
           <Space direction="vertical" size={2}>
             <Space size={6} wrap>
               <Text>{fmtUtcToBeijing(row.last_run_at)}</Text>
-              {/* [调整 2026-12-11] 执行结果去色块：成功中性、失败红字 */}
+              { }
               {row.last_success ? <Tag>成功</Tag> : <span className="queue__flag">失败</span>}
               <Text type="secondary" style={{ fontSize: 12 }}>
                 耗时 {fmtDuration(row.last_duration_ms)}
@@ -173,7 +162,6 @@ const OpsOverviewTab: React.FC = () => {
     {
       title: '操作',
       key: 'action',
-      // [调整 2026-12-10] 120 → 164：「立即执行 / 刷新」两个带图标按钮实测需 154~162px
       width: 164,
       align: 'right',
       render: (_: unknown, row) => (
@@ -192,7 +180,6 @@ const OpsOverviewTab: React.FC = () => {
     },
   ];
 
-  // 按分类分组：运维人员按"这是清理还是巡检"找任务，比一张长表直观
   const grouped = Array.from(
     jobs.reduce((map, job) => {
       const list = map.get(job.category_label) || [];
@@ -225,7 +212,7 @@ const OpsOverviewTab: React.FC = () => {
         )}
       />
 
-      {/* [调整 2026-12-11] 四个指标小卡 → 一块「运行状态」面板 + 概览指标条（与工作台指标条同节奏） */}
+      { }
       <section className="panel">
         <div className="panel__head">
           <span className="panel__title">运行状态</span>
@@ -276,7 +263,7 @@ const OpsOverviewTab: React.FC = () => {
       )}
 
       <Space direction="vertical" size={token.marginMD} style={{ width: '100%' }}>
-        {/* [调整 2026-12-11] 分类小卡 → panel：栏头=分类+项数，表格贴边 */}
+        { }
         {grouped.map(([categoryLabel, list]) => (
           <section className="panel" key={categoryLabel}>
             <div className="panel__head">

@@ -1,25 +1,9 @@
-// Copyright (c) 2026 Jarrett Merrick Zhang (zjm20@vip.qq.com)
-// Licensed under the MIT License. See LICENSE file for details.
 
-/**
- * 业务背景说明
- * ============
- * 科室树形多选组件，用于用户管理中配置科室权限范围。
- * 数据结构：三级分类（临床科室/护理病区/行政科室）→ 科室列表。
- * 支持分类级全选/取消、半选状态展示、科室级单选。
- * 
- * 改造说明（v1.1.0）：
- * - [改进] 手写 checkbox 递归树 → Ant Design Tree 组件（checkable 模式）
- * - [改进] 全选/半选逻辑 → Tree 内置 checkStrictly={false} 自动处理
- * - [改进] 原生 checkbox → Tree 统一勾选交互
- * - 分组排序和选中计算逻辑保留不变
- */
 
 import React, { useMemo, useCallback } from 'react';
 import { Tree, Empty } from 'antd';
 import type { DataNode } from 'antd/es/tree';
 
-// ==================== 接口定义 ====================
 
 interface DeptItem {
   id: number;
@@ -33,22 +17,17 @@ interface DepartmentTreeSelectProps {
   onChange: (ids: number[]) => void;
 }
 
-// ==================== 常量 ====================
 
-/** 科室分类中文标签映射 */
 const CATEGORY_LABELS: Record<string, string> = {
   '临床专科': '临床科室',
   '护理病区': '护理病区',
   '行政科室': '行政科室',
 };
 
-/** 分类固定排序 */
 const CATEGORY_ORDER = ['临床专科', '护理病区', '行政科室'];
 
-// ==================== 组件 ====================
 
 const DepartmentTreeSelect: React.FC<DepartmentTreeSelectProps> = ({ departments, selectedIds, onChange }) => {
-  // 按分类分组并排序
   const grouped = useMemo(() => {
     const map: Record<string, DeptItem[]> = {};
     for (const d of departments) {
@@ -70,7 +49,6 @@ const DepartmentTreeSelect: React.FC<DepartmentTreeSelectProps> = ({ departments
     return ordered;
   }, [departments]);
 
-  // [改进] 构建 Tree 所需的 treeData
   const treeData: DataNode[] = useMemo(() => {
     return grouped.map((group) => {
       const catLabel = CATEGORY_LABELS[group.category] || group.category;
@@ -87,13 +65,11 @@ const DepartmentTreeSelect: React.FC<DepartmentTreeSelectProps> = ({ departments
     });
   }, [grouped, selectedIds]);
 
-  // [改进] 使用 Tree 的 onCheck 处理选中变化
   const handleCheck = useCallback(
     (checkedKeysValue: React.Key[] | { checked: React.Key[]; halfChecked: React.Key[] }) => {
       const checkedKeys = Array.isArray(checkedKeysValue)
         ? checkedKeysValue
         : checkedKeysValue.checked;
-      // 过滤掉分类节点 key（字符串），只保留科室 ID（数字）
       const deptIds = checkedKeys
         .filter((key) => typeof key === 'number')
         .map((key) => key as number);
@@ -102,7 +78,6 @@ const DepartmentTreeSelect: React.FC<DepartmentTreeSelectProps> = ({ departments
     [onChange]
   );
 
-  // 无数据时展示空状态
   if (grouped.length === 0) {
     return <Empty description="暂无科室数据" />;
   }
