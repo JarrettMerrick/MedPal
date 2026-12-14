@@ -1,8 +1,10 @@
 import json
 import logging
-from sqlalchemy import func, or_
+from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session, joinedload
 from app.models.signage import Signage, FloorPlan, SignagePoint, SignagePhoto, SignageHistory, SignageInspection
+# [调整 2026-12-14] 巡检人员筛选需按姓名匹配 → 用员工表反查工号子查询
+from app.models.user import User
 # [新增 2026-10-23] 编码分段规则收敛到独立模块（方案 C：院区-楼栋-楼层-序号）
 from app.services.signage_code_rules import build_prefix
 from app.utils import beijing_today, utc_now
@@ -450,7 +452,13 @@ def get_inspections(db, page=1, page_size=20, code=None, inspector=None, start=N
     if code:
         q = q.filter(Signage.code.like(f"%{code}%"))
     if inspector:
-        q = q.filter(SignageInspection.inspector.like(f"%{inspector}%"))
+        # [调整 2026-12-14] 巡检人员筛选支持「工号或姓名」：姓名在员工表，先用子查询反查工号，
+        # 再与「工号模糊匹配」OR（单条 SQL，避免先取工号列表再拼 IN）；姓名查不到时退化为仅按工号
+        name_matched_ids = select(User.employee_id).where(User.name.like(f"%{inspector}%"))
+        q = q.filter(or_(
+            SignageInspection.inspector.like(f"%{inspector}%"),
+            SignageInspection.inspector.in_(name_matched_ids),
+        ))
     # [新增 2026-10-30] 外网导入的巡检 created_at 是导入时间，业务时间在 inspected_at；
     # 筛选与排序统一用 coalesce(inspected_at, created_at)，避免批量导入后历史顺序错乱。
     inspection_time = func.coalesce(SignageInspection.inspected_at, SignageInspection.created_at)

@@ -105,6 +105,18 @@ def _user_name_map(db: Session, employee_ids) -> dict:
     return {str(eid): name for eid, name in rows if eid}
 
 
+def _person_cell(name, employee_id) -> str:
+    """[新增 2026-12-14] 导出「人」列统一为「姓名（工号）」，与列表展示口径一致。
+
+    查不到姓名（外网账号 / 账号已停用）时回落为工号；工号也为空则留空。
+    """
+    name = str(name or "").strip()
+    employee_id = str(employee_id or "").strip()
+    if not employee_id:
+        return ""
+    return f"{name}（{employee_id}）" if name else employee_id
+
+
 def _latest_inspection_map(db: Session, signage_ids) -> dict[int, SignageInspection]:
     """批量取每个标识的**最近一次巡检记录**（一次查询，避免逐行 N+1）。
 
@@ -365,7 +377,8 @@ def _export_rows(db: Session, **filters) -> list[list]:
     因此这里不能用接口的 ISO UTC 值（会显示少 8 小时），必须显式转北京时间。
     """
     records = _filtered_query(db, **filters).all()
-    # [调整 2026-09-17] 导出同样批量补齐姓名映射（导出列仍保持原样，仅避免逐行查询）
+    # [调整 2026-09-17] 导出同样批量补齐姓名映射（避免逐行查询）
+    # [调整 2026-12-14] 「发起人 / 完成人」列改为与列表一致的「姓名（工号）」，查不到姓名回落工号
     name_map = _user_name_map(db, [x for r in records for x in (r.started_by, r.completed_by)])
     rows = []
     # [新增 2026-09-17] 待维修标识（状态异常、尚未发起维修）同样纳入导出：
@@ -384,8 +397,9 @@ def _export_rows(db: Session, **filters) -> list[list]:
             it["code"] or "", it["name"] or "", it["category"] or "",
             it["campus"] or "", it["building"] or "", it["floor"] or "",
             it["party_label"], it["supplier_name"] or "", it["oa_number"] or "",
-            it["started_by"] or "", to_beijing_str(r.started_at),
-            it["completed_by"] or "", to_beijing_str(r.completed_at),
+            # [调整 2026-12-14] 人名列带姓名（姓名（工号）），与页面展示口径一致
+            _person_cell(it.get("started_by_name"), it["started_by"]), to_beijing_str(r.started_at),
+            _person_cell(it.get("completed_by_name"), it["completed_by"]), to_beijing_str(r.completed_at),
             it["duration_hours"] if it["duration_hours"] is not None else "",
             it["status_label"],
             "有" if it["repair_photo_before"] else "无",

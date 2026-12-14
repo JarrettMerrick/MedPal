@@ -548,7 +548,8 @@ const SignageMobile: React.FC = () => {
             />
             <Input
               id="inspection-history-inspector"
-              placeholder="巡检人员"
+              /* [调整 2026-12-14] 巡检人员筛选支持工号或姓名（后端同条件模糊匹配） */
+              placeholder="巡检人员（工号/姓名）"
               value={fInspector}
               onChange={(e) => setFInspector(e.target.value)}
               onPressEnter={() => loadHistory(1)}
