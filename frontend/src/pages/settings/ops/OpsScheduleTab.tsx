@@ -16,7 +16,7 @@
  */
 import React, { useCallback, useEffect, useState } from 'react';
 import {
-  Alert, App, Button, Card, Empty, Form, InputNumber, Modal, Select, Space, Switch, Table,
+  Alert, App, Button, Form, InputNumber, Modal, Select, Space, Switch, Table,
   Tag, TimePicker, Tooltip, Typography, theme,
 } from 'antd';
 import type { ColumnsType } from 'antd/es/table';
@@ -181,7 +181,8 @@ const OpsScheduleTab: React.FC = () => {
             <Text strong>{row.name}</Text>
             {row.is_customized && (
               <Tooltip title={`默认计划：${row.default_schedule_text}`}>
-                <Tag color="purple">已自定义</Tag>
+                {/* [调整 2026-12-11] 「已自定义」去色：分类标记不占状态色 */}
+                <Tag>已自定义</Tag>
               </Tooltip>
             )}
           </Space>
@@ -195,7 +196,8 @@ const OpsScheduleTab: React.FC = () => {
       width: 200,
       render: (value: string, row) => (
         <Space direction="vertical" size={2}>
-          <Tag color={row.schedule.enabled ? 'blue' : 'default'}>{value}</Tag>
+          {/* [调整 2026-12-11] 计划文本去色：启停状态由「启用」列表达 */}
+          <Tag>{value}</Tag>
           {row.is_customized && (
             <Text type="secondary" style={{ fontSize: 12 }}>默认：{row.default_schedule_text}</Text>
           )}
@@ -285,25 +287,29 @@ const OpsScheduleTab: React.FC = () => {
       </Space>
 
       {grouped.length === 0 && !loading && (
-        <Card><Empty description="暂无可配置的运维任务" /></Card>
+        <section className="panel">
+          <div className="panel__empty panel__empty--compact">暂无可配置的运维任务</div>
+        </section>
       )}
 
       <Space direction="vertical" size={token.marginMD} style={{ width: '100%' }}>
+        {/* [调整 2026-12-11] 分类小卡 → panel：栏头=分类+项数，表格贴边 */}
         {grouped.map(([categoryLabel, list]) => (
-          <Card
-            key={categoryLabel}
-            size="small"
-            title={`${categoryLabel}（${list.length} 项）`}
-          >
-            <Table<OpsScheduleJob>
-              rowKey="id"
-              size="small"
-              columns={columns}
-              dataSource={list}
-              loading={loading}
-              pagination={false}
-            />
-          </Card>
+          <section className="panel" key={categoryLabel}>
+            <div className="panel__head">
+              <span className="panel__title">{categoryLabel}（{list.length} 项）</span>
+            </div>
+            <div className="panel__body panel__body--flush">
+              <Table<OpsScheduleJob>
+                rowKey="id"
+                size="small"
+                columns={columns}
+                dataSource={list}
+                loading={loading}
+                pagination={false}
+              />
+            </div>
+          </section>
         ))}
       </Space>
 

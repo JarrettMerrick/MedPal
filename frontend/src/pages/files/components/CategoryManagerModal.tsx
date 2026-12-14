@@ -127,7 +127,10 @@ const CategoryManagerModal: React.FC<CategoryManagerModalProps> = ({
         </span>
       ),
     },
-    { title: '编码', dataIndex: 'code', width: 140 },
+    // [调整 2026-12-11] 编号等宽、计数 tabular-nums（编号一律等宽 / 数字一律等宽数字）
+    { title: '编码', dataIndex: 'code', width: 140, render: (value: string | null) => (
+      value ? <span style={{ fontFamily: 'var(--font-mono)' }}>{value}</span> : <Text type="secondary">—</Text>
+    ) },
     {
       title: '颜色',
       dataIndex: 'color',
@@ -148,7 +151,9 @@ const CategoryManagerModal: React.FC<CategoryManagerModalProps> = ({
           : <Text type="secondary">—</Text>
       ),
     },
-    { title: '文件数', dataIndex: 'file_count', width: 80 },
+    { title: '文件数', dataIndex: 'file_count', width: 80, render: (value: number) => (
+      <span style={{ fontVariantNumeric: 'tabular-nums' }}>{value}</span>
+    ) },
     {
       title: '操作',
       key: 'action',
@@ -179,13 +184,9 @@ const CategoryManagerModal: React.FC<CategoryManagerModalProps> = ({
       width={720}
       destroyOnHidden
     >
-      <div
-        style={{
-          marginBottom: 12, display: 'flex', justifyContent: 'space-between',
-          alignItems: 'center', gap: 12,
-        }}
-      >
-        <Text type="secondary">
+      {/* [调整 2026-12-11] 工具行改用全局 .filters 节奏；说明文字可收缩换行，按钮保持首行右侧 */}
+      <div className="filters" style={{ justifyContent: 'space-between' }}>
+        <Text type="secondary" style={{ flex: '1 1 0', minWidth: 0 }}>
           分类与「标识设置 → 标识分类」共用同一份数据；此处不涉及标记形状与巡检周期。
         </Text>
         <Button type="primary" size="small" icon={<PlusOutlined />} onClick={openCreate}>

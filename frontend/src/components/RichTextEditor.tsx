@@ -51,12 +51,12 @@ const EDITOR_CSS = `
 .rte-root { width: 100%; box-sizing: border-box; }
 .rte-container {
   width: 100%; box-sizing: border-box; border: 1px solid var(--line-soft);
-  border-radius: var(--radius-control); overflow: hidden; background: var(--neu-bg);
+  border-radius: var(--radius-control); overflow: hidden; background: var(--bg-surface);
 }
 .rte-header {
   display: flex; align-items: center; justify-content: flex-end;
   gap: 8px; flex-wrap: wrap; padding: 8px 10px;
-  background: var(--neu-bg); border-bottom: 1px solid var(--line-softer);
+  background: var(--bg-surface); border-bottom: 1px solid var(--line-softer);
 }
 .rte-body { width: 100%; box-sizing: border-box; }
 .rte-body .w-e-bar { flex-wrap: wrap; }

@@ -29,48 +29,54 @@ export const SPACING = {
   xl: 32,
 } as const;
 
-/** 圆角梯度（对齐 antd borderRadius token，v1.1.0 升级：lg 12 / base 8 / sm 6） */
+/** 圆角梯度（v1.2.0：卡片 10 / 控件 8 / 面板 12，三层足够，不再出现"全站都是胶囊"） */
 export const RADIUS = {
   sm: 6, // 小元素 Tag/Button
-  base: 8, // 全局默认
-  lg: 12, // 大容器 Card/Modal
+  base: 8, // 全局默认（输入框、按钮）
+  lg: 10, // 卡片
+  panel: 12, // 弹窗 / 抽屉
 } as const;
 
 /**
- * 品牌色（医疗青蓝体系）
- * 与 antd-theme.ts 保持一致，供内联样式兜底使用。
+ * 品牌色（深松绿）
+ * [调整 2026-12-11] 由 #0B656E（青）改为 #1C4A43（深松绿）：
+ * 青色在浅色界面上偏"设备面板"，压暗并转向绿相后更接近印刷墨与导视牌；
+ * 白字对比度 9.9:1，做正文链接色也满足 AA。
+ * 与 antd-theme.ts、tokens.css 三处必须同值。
  */
 export const BRAND = {
-  /** 主色 - 医疗青蓝 */
-  primary: '#0E7F8A',
+  /** 主色 - 深松绿 */
+  primary: '#1C4A43',
   /** 主色悬浮 */
-  primaryHover: '#1B8E99',
+  primaryHover: '#173D37',
   /** 主色按下 */
-  primaryActive: '#0A6771',
+  primaryActive: '#12312C',
   /** 主色浅底 */
-  primaryBg: '#E3F4F6',
+  primaryBg: '#E7EDEA',
   /** 主色浅底悬浮 */
-  primaryBgHover: '#D6EEF1',
+  primaryBgHover: '#DCE5E1',
   /** 主色浅边框 */
-  primaryBorder: '#9AD0D6',
+  primaryBorder: '#A9C2BC',
 } as const;
 
 /**
- * 中性色（暖灰底 + 层级文字）
+ * 中性色（暖灰阶）
+ * [调整 2026-12-11] 由冷灰改为暖灰：冷暖混搭会让界面显脏，
+ * 这里与 tokens.css 的 --bg-page / --text-* / --line-* 同值。
  */
 export const NEUTRAL = {
-  /** 页面底色（暖灰） */
-  bgLayout: '#F6F8FA',
-  /** 主文字（深蓝灰） */
-  text: '#1F2D3D',
+  /** 页面底色（暖灰纸色） */
+  bgLayout: '#F1EFE9',
+  /** 主文字（暖墨黑） */
+  text: '#1A1815',
   /** 次级文字 */
-  textSecondary: '#5C6B7A',
+  textSecondary: '#565049',
   /** 弱文字 */
-  textTertiary: '#8A97A6',
+  textTertiary: '#665F55',
   /** 主要边框 */
-  border: '#E3E8EE',
+  border: '#E2DED4',
   /** 次级边框/分割线 */
-  borderSecondary: '#EDF0F3',
+  borderSecondary: '#EEEAE2',
 } as const;
 
 /**

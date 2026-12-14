@@ -1,0 +1,870 @@
+/*
+ * Copyright (c) 2026 Jarrett Merrick Zhang (zjm20@vip.qq.com)
+ * Licensed under the MIT License. See LICENSE file for details.
+ *
+ * 通用页面模式
+ * ==========
+ * [新增 2026-12-11] 后台里重复出现、又必须长得完全一致的几种结构。
+ * 抽出来的目的不是"再封装一层组件"，而是让 59 个页面共享同一套节奏：
+ *
+ *   .panel         面板    —— 白底 + 发丝线 + 头部，页面的"物体边界"
+ *   .overview      概览    —— 主数字 28px + 次要统计一行
+ *   .queue         队列    —— 一行一条、可点的待办列表
+ *   .section       区块    —— 无边框的轻量分段（正文型内容用）
+ *   .filters       筛选条  —— 平台化的筛选行，不套卡片
+ *   .person-card   人员卡  —— 头像 + 身份 + 元信息
+ *
+ * 统一约定：
+ *   - 行高 44~48，靠一根发丝线分行，不用斑马纹、不用卡片堆叠；
+ *   - 数字一律 tabular-nums，编号一律等宽；
+ *   - 颜色只表达状态（逾期、待审），其余用三级文字色。
+ */
+
+/* ==================== 面板 ====================
+ * [调整 2026-12-11] 第一版把卡片删得太干净：指标条成了通栏灰带、区块只有一行灰字，
+ * 页面失去边界感，看起来像没做完。这里补回"一层边界"：
+ * 面板 = 白底 + 1px 发丝线 + 10px 圆角，头部 48px 带分界线，
+ * 页面因此有三个可辨认的物体，而不是散落在灰底上的文字。
+ */
+.panel {
+  /* [调整 2026-12-11] 极浅暖纸色 + 略暖的描边：面板因此从冷灰页底上"浮"起来一层，
+     不靠阴影也有一点体积感 */
+  background: var(--bg-paper);
+  border: 1px solid var(--line-paper);
+  border-radius: var(--radius-card);
+  margin-bottom: 16px;
+  overflow: hidden;
+}
+
+.panel:last-child {
+  margin-bottom: 0;
+}
+
+.panel__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  height: 48px;
+  padding: 0 16px;
+  border-bottom: 1px solid var(--line-softer);
+}
+
+.panel__title {
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.5;
+  color: var(--text-1);
+}
+
+/* 高版头部：主区块（如"我的需求"）用，标题更大、下面带一行计数摘要 */
+.panel__head--tall {
+  height: auto;
+  min-height: 68px;
+  padding: 12px 16px;
+}
+
+.panel__heading {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.panel__title--lg {
+  font-size: 16px;
+  letter-spacing: -0.01em;
+}
+
+.panel__meta {
+  font-size: 12px;
+  line-height: 1.6;
+  color: var(--text-3);
+  font-variant-numeric: tabular-nums;
+}
+
+.panel__actions {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  flex-shrink: 0;
+}
+
+/* 队列 / 表格贴边，让行分隔线贯穿整个面板 */
+.panel__body--flush {
+  padding: 0;
+}
+
+.panel__body {
+  padding: 16px;
+}
+
+.panel__empty {
+  /* 空态：给足高度，居中一行说明。面板因此仍是一个"列表区域"，
+     而不是收成一条只写着一句话的空白条 */
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 180px;
+  padding: 24px 16px;
+  text-align: center;
+  font-size: 13px;
+  color: var(--text-3);
+}
+
+/* 空态的第二行：说明"这里以后会出现什么"，而不是只留一句"没有数据" */
+.panel__empty-sub {
+  max-width: 420px;
+  font-size: 12px;
+  line-height: 1.7;
+  color: var(--text-3);
+  opacity: 0.85;
+}
+
+/* 全宽面板（如公告）的空态不需要列表那么高，否则会变成一个大空盒子 */
+.panel__empty--compact {
+  min-height: 96px;
+}
+
+.panel__foot {
+  padding: 10px 16px 12px;
+  border-top: 1px solid var(--line-softer);
+  font-size: 12px;
+  line-height: 1.6;
+  color: var(--text-3);
+}
+
+/* 队列放进面板时：去掉与头部重复的上边框，行内边距与面板头对齐 */
+.panel .queue {
+  border-top: 0;
+}
+
+.panel .queue__row {
+  padding-left: 16px;
+  padding-right: 16px;
+}
+
+.panel .queue__row:hover {
+  background: var(--bg-paper-hover);
+}
+
+.panel .queue__row:last-child {
+  border-bottom: 0;
+}
+
+/* ==================== 常用入口 ====================
+ * 右栏的快捷启动区：两列三行的紧凑罗列（单列六行会把右栏拉得比左栏高太多，
+ * 两栏底部对不齐、左栏就要在底部留一大片空白）。
+ */
+.quick-list {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 2px;
+  padding: 8px;
+}
+
+.quick-list__item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 40px;
+  padding: 0 8px;
+  border-radius: var(--radius-sm);
+  font-size: 13px;
+  color: var(--text-1);
+  text-decoration: none;
+  transition: background var(--dur-fast) var(--ease-out);
+}
+
+.quick-list__item:hover {
+  background: var(--bg-paper-hover);
+  color: var(--text-1);
+}
+
+.quick-list__item:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+
+.quick-list__icon {
+  display: inline-flex;
+  font-size: 15px;
+  color: var(--text-3);
+}
+
+.quick-list__arrow {
+  margin-left: auto;
+  display: inline-flex;
+  font-size: 12px;
+  color: var(--text-3);
+  opacity: 0.55;
+}
+
+/* ==================== 概览 ====================
+ * 四个主数字 + 一行次要统计。主数字 28px，只有"真的有数"才上危险色；
+ * 其余状态收进一行小字，避免八个 0 排成一条压抑的横带。
+ */
+/* 分组：左边"人"、右边"事"，中间一根竖发丝线。
+   四个并列数字容易读成一条表格，分组后一眼分得清两类指标；
+   次要统计沉到右端同一行，面板因此只有一行高，不再上半空半满 */
+.overview {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 24px 44px;
+}
+
+.overview__group {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 44px;
+}
+
+.overview__group + .overview__group {
+  padding-left: 44px;
+  border-left: 1px solid var(--line-softer);
+}
+
+.overview__item {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 72px;
+}
+
+.overview__label {
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--text-3);
+  white-space: nowrap;
+}
+
+.overview__value {
+  font-size: 28px;
+  font-weight: 600;
+  line-height: 1.2;
+  color: var(--text-1);
+  font-variant-numeric: tabular-nums;
+}
+
+.overview__value--danger {
+  color: var(--danger);
+}
+
+/* 0 值降级为次级文字：没有数的指标不该和 452 一样抢眼。
+   只改颜色、不改字重 —— 字号和字重必须四个数字完全一致，否则像排版出错 */
+.overview__value--zero {
+  color: var(--text-3);
+}
+
+.overview__hint {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.6;
+  color: var(--text-3);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+/* 宽屏两栏：左需求、右常用入口；窄屏堆叠 */
+.dash-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(280px, 1fr);
+  gap: 16px;
+  /* 两栏面板等高：底边对齐，页面才像一个网格，而不是两个各自为政的盒子。
+     右栏已收成两列三行，两侧高度接近，拉伸后不会出现大面积空白 */
+  align-items: stretch;
+  margin-bottom: 16px;
+}
+
+/* 栅格内面板不再各带外边距，间距交给 gap */
+.dash-grid .panel {
+  display: flex;
+  flex-direction: column;
+  margin-bottom: 0;
+}
+
+/* 空态撑满剩余高度，内容少时也把面板拉齐；
+   队列本身不拉伸 —— 否则行数少时，底部的说明会被推到面板最下方，中间留出大空洞 */
+.dash-grid .panel > .panel__empty {
+  flex: 1;
+}
+
+@media (max-width: 1199px) {
+  .dash-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+/* ==================== 区块 ==================== */
+.section {
+  margin-bottom: 32px;
+}
+
+.section__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 8px;
+}
+
+.section__title {
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--text-1);
+  line-height: 1.5;
+}
+
+.section__actions {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+}
+
+.section__empty {
+  padding: 20px 0;
+  font-size: 13px;
+  color: var(--text-3);
+}
+
+.section__note {
+  margin-top: 8px;
+  font-size: 12px;
+  line-height: 1.6;
+  color: var(--text-3);
+}
+
+/* 公告正文：限制行宽，长文不横跨整屏 */
+.section__prose {
+  max-width: 860px;
+  font-size: 13px;
+  line-height: 1.75;
+  color: var(--text-2);
+}
+
+/* ==================== 队列 ==================== */
+.queue {
+  border-top: 1px solid var(--line-softer);
+}
+
+.queue__row {
+  display: grid;
+  grid-template-columns: 52px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  padding: 10px 8px;
+  /* 原生 button 复位：整行可点、可键盘聚焦，同时保持行样式 */
+  border: 0;
+  border-bottom: 1px solid var(--line-softer);
+  background: transparent;
+  font: inherit;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition: background var(--dur-fast) var(--ease-out);
+}
+
+.queue__row:hover {
+  background: var(--bg-hover);
+}
+
+.queue__row:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+
+/* 签名细节：等宽编号 + 左侧 2px 品牌竖线 */
+.queue__seq {
+  font-family: var(--font-mono);
+  font-size: 12px;
+  line-height: 1.6;
+  color: var(--text-3);
+  border-left: 2px solid var(--accent);
+  padding-left: 8px;
+  white-space: nowrap;
+}
+
+.queue__seq--plain {
+  border-left-color: var(--line-soft);
+}
+
+.queue__title {
+  font-size: 14px;
+  color: var(--text-1);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.queue__meta {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  font-size: 12px;
+  color: var(--text-3);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.queue__flag {
+  color: var(--danger);
+}
+
+.queue__flag--warn {
+  color: var(--warn);
+}
+
+/* ==================== 筛选条 ==================== */
+.filters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+  padding-bottom: 16px;
+  margin-bottom: 24px;
+  border-bottom: 1px solid var(--line-softer);
+}
+
+.filters__label {
+  font-size: 12px;
+  color: var(--text-3);
+}
+
+.filters__count {
+  margin-left: auto;
+  font-size: 12px;
+  color: var(--text-3);
+  font-variant-numeric: tabular-nums;
+}
+
+/* 两段式筛选条：页签在上、控件行在下（协作需求等带分组的列表页用） */
+.filters--stacked {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 12px;
+}
+
+/* 筛选条内的控件行：左侧控件组、右侧结果计数 */
+.filters__row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+/* 页头下方的说明行：一行弱化文字，代替整段灰色说明 */
+.page-hint {
+  margin: -8px 0 20px;
+  font-size: 12px;
+  line-height: 1.7;
+  color: var(--text-3);
+}
+
+/* ==================== antd 预设标签色收编 ====================
+ * antd 的 color="green/red/orange/gold" 用的是内置调色板，会绕过我们的语义色，
+ * 出现比主色更鲜的绿/红。这里统一映射到 tokens.css 的语义色，
+ * 蓝/青/紫等"分类色"保持原样（它们表达的是类别，不是状态）。
+ */
+.ant-tag-green {
+  color: var(--ok);
+  background: var(--ok-soft);
+  border-color: transparent;
+}
+
+.ant-tag-red {
+  color: var(--danger);
+  background: var(--danger-soft);
+  border-color: transparent;
+}
+
+.ant-tag-orange,
+.ant-tag-gold {
+  color: var(--warn);
+  background: var(--warn-soft);
+  border-color: transparent;
+}
+
+/* 三栏动态列表（标识总览）：预警栏更宽，因为它是唯一可操作的信息 */
+.signage-recent {
+  display: grid;
+  grid-template-columns: minmax(0, 7fr) minmax(0, 7fr) minmax(0, 10fr);
+  gap: 16px;
+  align-items: start;
+}
+
+.signage-recent .panel {
+  margin-bottom: 0;
+}
+
+@media (max-width: 1199px) {
+  .signage-recent {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+/* ==================== 页面切换过渡 ====================
+ * [新增 2026-12-11] 由 components/PageTransition 在 pathname 变化时重放。
+ * 180ms / 6px：足够让人察觉"内容换了"，又不会让高频切换变慢。
+ */
+@keyframes page-enter {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+.page-transition {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  animation: page-enter 180ms var(--ease-out) both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .page-transition {
+    animation: none;
+  }
+}
+
+/* 表格行悬停：从"瞬变"改为 120ms 过渡，扫视时不会闪 */
+.ant-table-tbody > tr > td {
+  transition: background-color var(--dur-fast) var(--ease-out);
+}
+
+/* ==================== antd Card 与面板对齐 ====================
+ * [新增 2026-12-11] P5 收敛：其余页面仍以 antd Card 作为容器，
+ * 这里把 Card 的外观对齐到 .panel（同样的圆角、描边、48px 头部、
+ * 14px/600 标题、16px 内边距），不必逐页改 JSX 也能得到同一套视觉语言。
+ * 页面若已显式传入 styles={{ body: {...} }}，内联值优先，不受影响。
+ */
+.ant-card {
+  background: var(--bg-paper);
+  border-color: var(--line-paper);
+  border-radius: var(--radius-card);
+}
+
+.ant-card > .ant-card-head {
+  min-height: 48px;
+  padding: 0 16px;
+  border-bottom: 1px solid var(--line-softer);
+  background: transparent;
+}
+
+.ant-card > .ant-card-head .ant-card-head-title {
+  padding: 12px 0;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--text-1);
+}
+
+.ant-card > .ant-card-body {
+  padding: 16px;
+}
+
+/* 小号卡片（表格内的子卡、时间轴条目）保持更紧凑的一档 */
+.ant-card-small > .ant-card-head {
+  min-height: 40px;
+  padding: 0 12px;
+}
+
+.ant-card-small > .ant-card-head .ant-card-head-title {
+  padding: 8px 0;
+  font-size: 13px;
+}
+
+.ant-card-small > .ant-card-body {
+  padding: 12px;
+}
+
+/* ==================== 人员姓名 ====================
+ * [新增 2026-12-11] 全站统一「姓名（工号）」，姓名可点开人员简介。
+ * 做成"像链接的文字按钮"：不带下划线、不换行，hover 才出现下划线。
+ */
+.person-name {
+  display: inline;
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  color: var(--text-1);
+  text-align: left;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.person-name:hover {
+  color: var(--accent);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.person-name:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+  border-radius: var(--radius-xs);
+}
+
+.person-name__id {
+  color: var(--text-3);
+  font-variant-numeric: tabular-nums;
+}
+
+/* ==================== 表格内的弱化元信息 ==================== */
+.task-seq {
+  font-family: var(--font-mono);
+  font-size: 12px;
+  line-height: 1.6;
+  color: var(--text-3);
+  white-space: nowrap;
+}
+
+/* 排期前三位用品牌色提示，而不是红橙警报色 */
+.task-seq--hot {
+  color: var(--accent);
+  font-weight: 500;
+}
+
+.task-type {
+  flex: 0 0 auto;
+  font-size: 12px;
+  line-height: 1.6;
+  color: var(--text-3);
+  white-space: nowrap;
+}
+
+/* ==================== 人员卡 ==================== */
+.person-card {
+  height: 100%;
+  padding: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  background: var(--bg-surface);
+  border: 1px solid var(--line-soft);
+  border-radius: var(--radius-card);
+  transition: border-color var(--dur-fast) var(--ease-out);
+}
+
+.person-card:hover {
+  border-color: var(--accent-border);
+}
+
+.person-card__body {
+  display: flex;
+  gap: 14px;
+  width: 100%;
+  min-width: 0;
+  /* 原生 button 复位：整块可点、可键盘聚焦 */
+  padding: 0;
+  border: 0;
+  background: transparent;
+  font: inherit;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.person-card__body:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+  border-radius: var(--radius-xs);
+}
+
+.person-card__photo {
+  width: 88px;
+  height: 112px;
+  flex-shrink: 0;
+  border-radius: var(--radius-sm);
+  overflow: hidden;
+  background: var(--bg-subtle);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.person-card__photo img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.person-card__initial {
+  font-size: 28px;
+  font-weight: 600;
+  color: var(--text-3);
+}
+
+.person-card__info {
+  min-width: 0;
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.person-card__name {
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 1.4;
+  color: var(--text-1);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* 工种：一个 6px 圆点 + 文字，代替整块彩色标签 */
+.person-card__type {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  color: var(--text-2);
+}
+
+.person-card__dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  flex-shrink: 0;
+}
+
+.person-card__meta {
+  font-size: 12px;
+  line-height: 1.6;
+  color: var(--text-3);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.person-card__id {
+  font-family: var(--font-mono);
+  font-size: 12px;
+  color: var(--text-3);
+  font-variant-numeric: tabular-nums;
+}
+
+.person-card__pending {
+  font-size: 12px;
+  line-height: 1.6;
+  color: var(--warn);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.person-card__foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: auto;
+  padding-top: 12px;
+  border-top: 1px solid var(--line-softer);
+}
+
+/* ==================== 抽屉内的人员摘要 ==================== */
+.profile-summary {
+  display: flex;
+  gap: 16px;
+  padding-bottom: 20px;
+  margin-bottom: 20px;
+  border-bottom: 1px solid var(--line-softer);
+}
+
+.profile-summary__photo {
+  width: 120px;
+  height: 156px;
+  flex-shrink: 0;
+  border-radius: var(--radius-sm);
+  overflow: hidden;
+  background: var(--bg-subtle);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.profile-summary__photo img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.profile-summary__info {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.profile-summary__name {
+  font-size: 18px;
+  font-weight: 600;
+  line-height: 1.4;
+  color: var(--text-1);
+}
+
+.profile-summary__meta {
+  font-size: 13px;
+  line-height: 1.7;
+  color: var(--text-2);
+}
+
+.profile-summary__id {
+  font-family: var(--font-mono);
+  font-size: 12px;
+  color: var(--text-3);
+}
+
+@media (max-width: 767px) {
+  .overview {
+    gap: 28px;
+  }
+
+  .queue__row {
+    grid-template-columns: 44px minmax(0, 1fr);
+    row-gap: 4px;
+  }
+
+  .queue__meta {
+    grid-column: 1 / -1;
+  }
+}
+
+/* [新增 2026-12-12] 详情页入场动画：从列表卡片点入完整介绍/详情页时
+   轻微上浮淡入（0.28s），给「跳转」一个空间连续感；幅度刻意克制，
+   不做大幅位移或缩放。prefers-reduced-motion 下完全关闭。 */
+.page-enter {
+  animation: page-enter-anim 0.28s ease-out both;
+}
+
+@keyframes page-enter-anim {
+  from {
+    opacity: 0;
+    transform: translateY(12px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .page-enter {
+    animation: none;
+  }
+}

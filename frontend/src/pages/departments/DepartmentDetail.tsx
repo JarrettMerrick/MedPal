@@ -9,9 +9,11 @@
 import React, { useEffect, useState } from 'react';
 import { downloadBlob } from '../../utils/fileUtils';
 import { useNavigate, useParams, useLocation } from 'react-router-dom';
-import { Card, Descriptions, Tag, Button, Spin, Row, Col, Typography, Space, Empty, theme, App } from 'antd';
+import { Card, Descriptions, Tag, Button, Spin, Row, Col, Typography, Space, Empty, Modal, theme, App } from 'antd';
 import { EditOutlined, DeleteOutlined, DownloadOutlined, CopyOutlined } from '@ant-design/icons';
 import { getDepartment, deleteDepartment, getDepartmentStaffStats } from '../../api/departments';
+// [新增 2026-12-11] 人员构成展示具体人员：引入人员名单项类型（照片/姓名/职称/职务）
+import type { DepartmentStaffMember } from '../../api/departments';
 import { useAuth } from '../../contexts/AuthContext';
 import { getOriginalUrl } from '../../utils/imageUtils';
 import SafeImage from '../../components/SafeImage';
@@ -58,6 +60,22 @@ const buildDepartmentText = (d: Department): string => {
   return lines.join('\n');
 };
 
+// [新增 2026-12-12] 职称固定排序：医师序列 → 技师序列 → 护师序列（护士垫底）。
+// 后端按字节序返回（会出现「主管护师」排在「副主任护师」前），展示前在此统一重排；
+// 未收录的职称按原顺序排在已知职称之后，「未知」（无职称）始终垫底。
+const TITLE_ORDER = [
+  '主任医师', '副主任医师', '主治医师', '住院医师',
+  '主任技师', '副主任技师', '主管技师', '技师',
+  '主任护师', '副主任护师', '主管护师', '护师', '护士',
+];
+
+/** 职称排序权重：越小越靠前；未知职称 > 未收录职称 > 已知职称 */
+const titleRank = (title: string): number => {
+  if (title === '未知') return TITLE_ORDER.length + 1;
+  const index = TITLE_ORDER.indexOf(title);
+  return index === -1 ? TITLE_ORDER.length : index;
+};
+
 const DepartmentDetail: React.FC = () => {
   const navigate = useNavigate();
   const location = useLocation();
@@ -65,7 +83,10 @@ const DepartmentDetail: React.FC = () => {
   const { token } = useToken();
   const { user } = useAuth();
   const [department, setDepartment] = useState<Department | null>(null);
-  const [staffStats, setStaffStats] = useState<{ category: string; titles: Record<string, number>; total: number } | null>(null);
+  // [调整 2026-12-11] 人员构成展示具体人员：state 增加 members 字段（旧后端无此字段时为 undefined，向后兼容）
+  const [staffStats, setStaffStats] = useState<{ category: string; titles: Record<string, number>; total: number; members?: DepartmentStaffMember[] } | null>(null);
+  // [新增 2026-12-12] 人员简介弹窗：点击人员构成中的小卡查看照片/姓名/工号/科室/职称/职务
+  const [memberPreview, setMemberPreview] = useState<DepartmentStaffMember | null>(null);
   const [loading, setLoading] = useState(true);
 
   // [改进] 获取来源页面URL，用于返回按钮恢复原始状态
@@ -128,11 +149,34 @@ const DepartmentDetail: React.FC = () => {
 
   const categoryColorMap: Record<string, string> = { '护理病区': 'purple', '行政科室': 'green', '临床专科': 'blue' };
 
+  // [调整 2026-12-12] 职称分组顺序改为固定临床序列（见 TITLE_ORDER），
+  // 数量行与人员卡分组共用 sortedTitles，保证两处顺序一致
+  const sortedTitles = staffStats
+    ? Object.keys(staffStats.titles).sort((a, b) => titleRank(a) - titleRank(b))
+    : [];
+
+  // [新增 2026-12-11] 人员构成展示具体人员：按职称分组（顺序与数量行 titles 一致），
+  // 键口径与后端一致（空职称归「未知」）；旧后端无 members 时不分组、不渲染人员卡
+  const memberGroups: { title: string; members: DepartmentStaffMember[] }[] = [];
+  if (staffStats?.members?.length) {
+    const grouped = new Set<DepartmentStaffMember>();
+    sortedTitles.forEach((title) => {
+      const group = staffStats.members!.filter((m) => (m.title || '未知') === title);
+      group.forEach((m) => grouped.add(m));
+      if (group.length) memberGroups.push({ title, members: group });
+    });
+    // 兜底：titles 之外的成员（防御性，正常不会出现）归入「未知」展示，保证不漏人
+    const rest = staffStats.members.filter((m) => !grouped.has(m));
+    if (rest.length) memberGroups.push({ title: '未知', members: rest });
+  }
+
   if (loading) return <div style={{ textAlign: 'center', padding: 80 }}><Spin size="large" /></div>;
   if (!department) return <div style={{ textAlign: 'center', padding: 80, color: 'var(--text-3)' }}>科室信息不存在</div>;
 
   return (
     <PageContainer maxWidth={960}>
+      {/* [新增 2026-12-12] 入场动画：从列表卡片点入详情页时淡入上浮（见 patterns.css .page-enter） */}
+      <div className="page-enter">
       <PageHeader
         title="科室详情"
         onBack={() => navigate(returnTo || '/departments')}
@@ -175,11 +219,60 @@ const DepartmentDetail: React.FC = () => {
               {department.category === '护理病区' ? '护理人员' : '医技人员'}构成
             </Text>
             <div style={{ marginTop: token.marginSM, display: 'flex', flexWrap: 'wrap', gap: `8px ${token.marginXL}px` }}>
-              {Object.entries(staffStats.titles).map(([title, count]) => (
-                <Text key={title}>{title}: <Text strong style={{ color: token.colorPrimary }}>{count}</Text>人</Text>
+              {/* [调整 2026-12-12] 数量行按固定临床职称序列排列，与下方人员卡分组一致 */}
+              {sortedTitles.map((title) => (
+                <Text key={title}>{title}: <Text strong style={{ color: token.colorPrimary }}>{staffStats.titles[title]}</Text>人</Text>
               ))}
               <Text>总计: <Text strong>{staffStats.total}</Text>人</Text>
             </div>
+            {/* [新增 2026-12-11] 人员构成展示具体人员：数量行下按职称分组展示小尺寸人员卡（照片+姓名+职称·职务） */}
+            {memberGroups.length > 0 && (
+              <div style={{ marginTop: token.marginSM }}>
+                {memberGroups.map((group) => (
+                  <div key={group.title} style={{ marginTop: token.marginXS }}>
+                    <Text type="secondary" style={{ fontSize: token.fontSizeSM }}>
+                      {group.title}（{group.members.length} 人）
+                    </Text>
+                    <div style={{ display: 'flex', flexWrap: 'wrap', gap: token.marginXS, marginTop: 4 }}>
+                      {group.members.map((m) => (
+                        <div
+                          key={m.employee_id}
+                          /* [新增 2026-12-12] 点击人员小卡弹出「人员简介」卡片 */
+                          role="button"
+                          aria-label={`查看 ${m.name} 的人员简介`}
+                          onClick={() => setMemberPreview(m)}
+                          style={{
+                            display: 'flex',
+                            alignItems: 'center',
+                            gap: 6,
+                            padding: '2px 8px 2px 2px',
+                            background: token.colorBgContainer,
+                            borderRadius: token.borderRadiusSM,
+                            border: `1px solid ${token.colorBorderSecondary}`,
+                            cursor: 'pointer',
+                          }}
+                        >
+                          {/* 照片框 30×38 小尺寸，无照片时显示姓名首字占位 */}
+                          <div style={{ width: 30, height: 38, borderRadius: token.borderRadiusSM, overflow: 'hidden', flexShrink: 0, background: token.colorFillTertiary, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+                            {m.photo ? (
+                              <SafeImage src={m.photo} alt={m.name} style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
+                            ) : (
+                              <Text type="secondary" style={{ fontSize: token.fontSizeSM }}>{m.name.slice(0, 1)}</Text>
+                            )}
+                          </div>
+                          <div style={{ lineHeight: 1.3 }}>
+                            <div style={{ fontSize: 13, fontWeight: 600 }}>{m.name}</div>
+                            <div style={{ fontSize: 11, color: token.colorTextTertiary }}>
+                              {[m.title, m.position].filter(Boolean).join(' · ') || '—'}
+                            </div>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
           </Card>
         )}
 
@@ -276,9 +369,54 @@ const DepartmentDetail: React.FC = () => {
         )}
       </Card>
 
+      {/* [新增 2026-12-12] 人员简介卡片：点击人员构成中的小卡弹出，
+          展示照片/姓名/工号/科室/职称/职务；「查看详情」跳完整资料页（带 returnTo 可返回本科室） */}
+      <Modal
+        open={Boolean(memberPreview)}
+        onCancel={() => setMemberPreview(null)}
+        width={420}
+        title="人员简介"
+        footer={(
+          <Space>
+            <Button onClick={() => setMemberPreview(null)}>关闭</Button>
+            <Button
+              type="primary"
+              onClick={() => {
+                const member = memberPreview;
+                setMemberPreview(null);
+                if (member) navigate(`/staff/${member.employee_id}`, { state: { returnTo: location.pathname } });
+              }}
+            >
+              查看详情
+            </Button>
+          </Space>
+        )}
+      >
+        {memberPreview && (
+          <div style={{ display: 'flex', gap: token.marginMD }}>
+            {/* 照片位：与人员卡同口径（有照片显示照片，无照片显示姓名首字） */}
+            <div style={{ width: 84, height: 108, borderRadius: token.borderRadius, overflow: 'hidden', flexShrink: 0, background: token.colorFillTertiary, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+              {memberPreview.photo ? (
+                <SafeImage src={memberPreview.photo} alt={memberPreview.name} style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
+              ) : (
+                <Text type="secondary" style={{ fontSize: 24 }}>{memberPreview.name.slice(0, 1)}</Text>
+              )}
+            </div>
+            <div style={{ flex: 1, lineHeight: 2.1 }}>
+              <div><Text type="secondary">姓名：</Text><Text strong>{memberPreview.name}</Text></div>
+              <div><Text type="secondary">工号：</Text>{memberPreview.employee_id}</div>
+              <div><Text type="secondary">科室：</Text>{department.name}</div>
+              <div><Text type="secondary">职称：</Text>{memberPreview.title || '—'}</div>
+              <div><Text type="secondary">职务：</Text>{memberPreview.position || '—'}</div>
+            </div>
+          </div>
+        )}
+      </Modal>
+
       <style>{`
         .dept-detail-image:hover > button { opacity: 1 !important; }
       `}</style>
+      </div>
     </PageContainer>
   );
 };

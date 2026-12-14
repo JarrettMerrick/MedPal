@@ -17,7 +17,7 @@
  */
 import React, { useEffect, useState } from 'react';
 import { Navigate, useSearchParams } from 'react-router-dom';
-import { App, Button, Card, Input, Modal, Segmented, Space, Table, Tabs, Tag, Typography, theme } from 'antd';
+import { App, Button, Input, Modal, Segmented, Space, Table, Tabs, Tag, Typography, theme } from 'antd';
 import type { ColumnsType } from 'antd/es/table';
 import { CheckOutlined, CloseOutlined } from '@ant-design/icons';
 import {
@@ -232,8 +232,8 @@ const RegistrationTable: React.FC = () => {
   ];
 
   return (
-    <Card>
-      <div style={{ marginBottom: token.marginMD }}>
+    <div>
+      <div className="filters">
         <Segmented
           value={status}
           onChange={(v) => { setStatus(String(v)); setPage(1); }}
@@ -248,23 +248,27 @@ const RegistrationTable: React.FC = () => {
         </Text>
       </div>
 
-      <Table<RegistrationRequestItem>
-        rowKey="id"
-        size="middle"
-        columns={columns}
-        dataSource={items}
-        loading={loading}
-        // [调整 2026-10-20] 移除 scroll={{ x: 'max-content' }}：max-content 会按最长文本撑宽，
-        // 列宽合计（900px）本身已小于容器可用宽度，固定布局即可单屏完整展示。
-        tableLayout="fixed"
-        pagination={{
-          current: page,
-          pageSize: PAGE_SIZE,
-          total,
-          showSizeChanger: false,
-          onChange: (p) => setPage(p),
-        }}
-      />
+      <section className="panel">
+        <div className="panel__body panel__body--flush">
+          <Table<RegistrationRequestItem>
+            rowKey="id"
+            size="middle"
+            columns={columns}
+            dataSource={items}
+            loading={loading}
+            // [调整 2026-10-20] 移除 scroll={{ x: 'max-content' }}：max-content 会按最长文本撑宽，
+            // 列宽合计（900px）本身已小于容器可用宽度，固定布局即可单屏完整展示。
+            tableLayout="fixed"
+            pagination={{
+              current: page,
+              pageSize: PAGE_SIZE,
+              total,
+              showSizeChanger: false,
+              onChange: (p) => setPage(p),
+            }}
+          />
+        </div>
+      </section>
 
       <Modal
         open={!!rejecting}
@@ -291,7 +295,7 @@ const RegistrationTable: React.FC = () => {
           rows={3}
         />
       </Modal>
-    </Card>
+    </div>
   );
 };
 

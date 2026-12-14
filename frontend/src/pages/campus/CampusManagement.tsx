@@ -22,7 +22,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 // [修复 2026-09-17] 移除静态 message：改用 App.useApp() 实例（静态方法无法消费动态主题）
 import {
-  App, Button, Card, Col, Form, Input, Modal, Popconfirm, Row,
+  App, Button, Col, Form, Input, Modal, Popconfirm, Row,
   Select, Spin, Switch, Tooltip, Typography,
 } from 'antd';
 import {
@@ -80,7 +80,8 @@ const CascadeColumn: React.FC<CascadeColumnProps> = ({
   keyword, onKeywordChange, searchPlaceholder, emptyWhenNoParent, emptyWhenNoData,
   hasItems, loading = false, children,
 }) => (
-  <Card className="campus-cascade__card" size="small">
+  // [调整 2026-12-11] Card → panel：四栏容器改用设计系统统一的「白底 + 发丝线」面板表面
+  <section className="panel campus-cascade__panel">
     {/* 栏头：图标 + 名称 + 计数 + 新增（高度固定，四栏对齐） */}
     <div className="campus-cascade__head">
       <span className="campus-cascade__icon">{icon}</span>
@@ -144,7 +145,7 @@ const CascadeColumn: React.FC<CascadeColumnProps> = ({
         </div>
       )}
     </div>
-  </Card>
+  </section>
 );
 
 /* ------------------------------------------------------------------ */

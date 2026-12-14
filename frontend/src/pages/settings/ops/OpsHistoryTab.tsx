@@ -13,7 +13,7 @@
  */
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
-  Alert, App, Button, Input, Select, Space, Table, Tag, Tooltip, Typography, theme,
+  Alert, App, Button, Input, Select, Table, Tag, Tooltip, Typography, theme,
 } from 'antd';
 import type { ColumnsType } from 'antd/es/table';
 import { ReloadOutlined, SearchOutlined } from '@ant-design/icons';
@@ -42,9 +42,7 @@ const ACTION_LABELS: Record<string, string> = {
   orphan_purge_notice: '彻底删除前提醒',
 };
 
-const SOURCE_COLORS: Record<string, string> = {
-  auto: 'blue', manual: 'green', scan: 'orange',
-};
+// [调整 2026-12-11] 来源彩色映射移除：来源是分类不占状态色，统一中性 Tag
 
 const DAY_OPTIONS = [
   { value: 1, label: '最近 24 小时' },
@@ -125,7 +123,7 @@ const OpsHistoryTab: React.FC = () => {
       title: '来源',
       dataIndex: 'source_label',
       width: 90,
-      render: (value: string, row) => <Tag color={SOURCE_COLORS[row.source]}>{value}</Tag>,
+      render: (value: string) => <Tag>{value}</Tag>,
     },
     {
       title: '操作',
@@ -141,8 +139,9 @@ const OpsHistoryTab: React.FC = () => {
       title: '结果',
       dataIndex: 'success',
       width: 80,
+      // [调整 2026-12-11] 执行结果去色块：成功中性、失败红字（仅问题状态上色）
       render: (value: boolean) => (
-        <Tag color={value ? 'green' : 'red'}>{value ? '成功' : '失败'}</Tag>
+        value ? <Tag>成功</Tag> : <span className="queue__flag">失败</span>
       ),
     },
     {
@@ -181,7 +180,8 @@ const OpsHistoryTab: React.FC = () => {
         description="与「审计日志」不同：审计日志记录谁动了系统（保留 90 天）；本台账记录运维任务执行与文件清理的完整过程，失败记录也在此留档。"
       />
 
-      <Space wrap style={{ marginBottom: token.marginMD }}>
+      {/* [调整 2026-12-11] 筛选行改用全局 .filters；表格包进 panel（贴边） */}
+      <div className="filters">
         <Select
           allowClear
           placeholder="来源"
@@ -230,8 +230,13 @@ const OpsHistoryTab: React.FC = () => {
         >
           重置筛选
         </Button>
-      </Space>
+      </div>
 
+      <section className="panel">
+        <div className="panel__head">
+          <span className="panel__title">运维台账</span>
+        </div>
+        <div className="panel__body panel__body--flush">
       <Table<OpsHistoryRow>
         rowKey="id"
         size="small"
@@ -255,6 +260,8 @@ const OpsHistoryTab: React.FC = () => {
           onChange: (p) => load(p, filters),
         }}
       />
+        </div>
+      </section>
 
       <Paragraph type="secondary" style={{ fontSize: 12, marginTop: token.marginMD }}>
         说明：展开任意一行可查看当时的详细参数（清理批次、拦截路径、耗时等）；

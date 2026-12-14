@@ -14,6 +14,7 @@
  * （两者同时通过才放行，与菜单的两层门禁口径一致）。
  */
 import React from 'react';
+import { Spin } from 'antd';
 import { Navigate, useLocation } from 'react-router-dom';
 
 import { useFeatures } from '../contexts/FeaturesContext';
@@ -49,9 +50,21 @@ const FEATURE_PATH_PREFIXES: Array<{ prefix: string; feature: FeatureKey }> = [
 
 const FeatureRouteGuard: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const { pathname } = useLocation();
-  const { isEnabled } = useFeatures();
+  const { isEnabled, loading } = useFeatures();
 
   const hit = FEATURE_PATH_PREFIXES.find((item) => pathname.startsWith(item.prefix));
+
+  // [修复 2026-12-11] 开关数据加载期间不做判定：
+  // 原先 loading 时 flags 仍是默认值（标识平面 / 协作需求 / 文件 / 公告 / 物料默认为关闭），
+  // 直接输入 URL 或刷新这些页面会被误判为"功能已关闭"并跳回工作台。
+  if (hit && loading) {
+    return (
+      <div style={{ display: 'flex', justifyContent: 'center', padding: '64px 0' }}>
+        <Spin />
+      </div>
+    );
+  }
+
   if (hit && !isEnabled(hit.feature)) {
     return <Navigate to="/dashboard" replace />;
   }

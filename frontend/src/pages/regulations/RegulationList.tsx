@@ -10,7 +10,7 @@ import React, { useEffect, useState } from 'react';
 import { useNavigate, useLocation } from 'react-router-dom';
 import { usePageParams } from '../../hooks/usePageParams';
 import { useCompositionInput } from '../../hooks/useCompositionInput';
-import { Table, Button, Input, Select, Tag, Typography, Space, Card, Empty, App, Flex, theme } from 'antd';
+import { Table, Button, Input, Select, Tag, Typography, Space, Empty, App, Flex, theme } from 'antd';
 import { PlusOutlined, EyeOutlined, EditOutlined, DeleteOutlined, LockOutlined, FilePdfOutlined } from '@ant-design/icons';
 import { getRegulations, getCategories, deleteRegulation } from '../../api/regulations';
 import type { Regulation, RegulationCategory } from '../../types/regulation';
@@ -180,7 +180,7 @@ const RegulationList: React.FC = () => {
         extra={canCreate ? <Button type="primary" icon={<PlusOutlined />} onClick={() => navigate('/regulations/new', { state: { returnTo: location.pathname + location.search } })}>新增制度</Button> : undefined}
       />
 
-      <Card style={{ marginBottom: token.marginLG }}>
+      <div className="filters">
         <Space wrap>
           <Input.Search
             // [修复 2026-09-05] 补充 id：消除「表单元素缺少 id/name」可访问性告警
@@ -201,8 +201,10 @@ const RegulationList: React.FC = () => {
             options={[{ value: 0, label: '全部类别' }, ...categories.map((c) => ({ value: c.id, label: c.name }))]}
           />
         </Space>
-      </Card>
+      </div>
 
+      <section className="panel">
+        <div className="panel__body panel__body--flush">
       <Table
         dataSource={items}
         columns={columns}
@@ -218,6 +220,8 @@ const RegulationList: React.FC = () => {
           showSizeChanger: false,
         }}
       />
+        </div>
+      </section>
 
       {/* [新增 2026-11-05] PDF 在线预览弹窗 */}
       <RegulationPdfPreview

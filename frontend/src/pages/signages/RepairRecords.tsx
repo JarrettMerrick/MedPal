@@ -6,7 +6,7 @@ import React, { useCallback, useEffect, useState } from 'react';
 // 公共工具冲突，故用别名引用（见下方 downloadBlob 的说明）。
 import { downloadBlob as downloadBlobCore } from '../../utils/fileUtils';
 import {
-  Card, Table, Button, Input, Select, DatePicker, Space, Tag, Modal, message, Image, Spin,
+  Table, Button, Input, Select, DatePicker, Space, Tag, Modal, message, Image, Spin,
   Drawer, Descriptions, Divider, Typography,
 } from 'antd';
 // [新增 2026-09-14] 标识编码跳转标识详情
@@ -21,7 +21,11 @@ import type { SignageRepairListItem, RepairListParams } from '../../api/signage'
 import { getActiveSuppliers } from '../../api/signage-settings';
 import type { Supplier } from '../../api/signage-settings';
 import { getOriginalUrl } from '../../utils/imageUtils';
+import PageContainer from '../../components/PageContainer';
+import PageHeader from '../../components/PageHeader';
 import { formatDateTimeStandard } from '../../utils/time';
+// [新增 2026-12-11] 巡检提交人按「姓名（工号）」展示
+import { formatPersonLabel } from '../../utils/person';
 
 const { RangePicker } = DatePicker;
 const { Text } = Typography;
@@ -271,8 +275,9 @@ const RepairRecords: React.FC = () => {
   };
 
   return (
-    <div style={{ padding: 16 }}>
-      <Card style={{ marginBottom: 16 }}>
+    <PageContainer>
+      <PageHeader title="标识维修" />
+      <div className="filters">
         <Space wrap>
           <Input
             allowClear
@@ -326,9 +331,14 @@ const RepairRecords: React.FC = () => {
           <Button icon={<FileExcelOutlined />} onClick={() => openExportModal('xlsx')}>导出 Excel</Button>
           <Button icon={<FileTextOutlined />} onClick={() => openExportModal('csv')}>导出 CSV</Button>
         </Space>
-      </Card>
+      </div>
 
-      <Card title={`维修记录（共 ${total} 条）`}>
+      <section className="panel">
+        <div className="panel__head">
+          <span className="panel__title">维修记录</span>
+          <span className="panel__meta">共 {total} 条</span>
+        </div>
+        <div className="panel__body panel__body--flush">
         <Table
           columns={columns}
           dataSource={items}
@@ -347,7 +357,8 @@ const RepairRecords: React.FC = () => {
             showTotal: (t) => `共 ${t} 条`,
           }}
         />
-      </Card>
+        </div>
+      </section>
 
       {/* [新增 2026-10-20] 维修详情抽屉：列表未展示的字段（分类 / OA 单号 / 发起与完成人 /
           时长 / 维修后照片等）集中在这里；抽屉头部同样提供发起 / 完成维修入口 */}
@@ -426,7 +437,7 @@ const RepairRecords: React.FC = () => {
                   <Text type="secondary" style={{ display: 'block', fontSize: 12, marginBottom: 6 }}>
                     来源：异常提交 / 巡检照片
                     {detail.inspection_date
-                      ? `（${detail.inspection_date}${detail.inspection_inspector ? ` · ${detail.inspection_inspector}` : ''}）`
+                      ? `（${detail.inspection_date}${detail.inspection_inspector || detail.inspection_inspector_name ? ` · ${formatPersonLabel(detail.inspection_inspector_name, detail.inspection_inspector)}` : ''}）`
                       : ''}
                   </Text>
                 )}
@@ -485,7 +496,7 @@ const RepairRecords: React.FC = () => {
           {exportCount === null ? <Spin size="small" /> : <b>{exportCount}</b>}
         </p>
       </Modal>
-    </div>
+    </PageContainer>
   );
 };
 

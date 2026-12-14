@@ -586,10 +586,18 @@ def register_task_design_file(db: Session, stored_path: str, display_name: str,
         size = os.path.getsize(_absolute_path(stored_path))
     except OSError:
         size = None
+    # [调整 2026-12-11] 自动备注补上需求单号（如「…入库）+YYSJ20260929139」），
+    # 文件管理里可直接看出这份稿子来自哪张需求单；查不到单号时保留原文案
+    remark = "协作需求设计文件（审核通过后入库）"
+    if source_task_id:
+        from app.models.task import DesignTask  # 函数内导入，避免 services 与 models 相互依赖
+        oa_no = db.query(DesignTask.oa_no).filter(DesignTask.id == source_task_id).scalar()
+        if oa_no:
+            remark = f"{remark}+{oa_no}"
     record = DesignFile(
         name=(display_name or os.path.basename(stored_path))[:200],
         stored_path=stored_path, file_ext=ext, file_size=size,
-        is_standard=False, category_id=None, remark="协作需求设计文件（审核通过后入库）",
+        is_standard=False, category_id=None, remark=remark,
         uploader_id=operator, uploader_name=operator_name, updated_by=operator,
         source_task_id=source_task_id, source_attachment_id=source_attachment_id,
     )

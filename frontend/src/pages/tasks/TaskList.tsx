@@ -14,7 +14,7 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
   // [修复 2026-10-05] 筛选区改用 Flex 单行布局后，Row / Col 在本页已无引用，故移除
-  App, Button, Card, Flex, Input, Segmented, Select, Space, Switch, Table, Tag, Tooltip, Typography,
+  App, Button, Flex, Input, Segmented, Select, Space, Switch, Table, Tag, Tooltip, Typography,
 } from 'antd';
 import { BarChartOutlined, PlusOutlined, ReloadOutlined } from '@ant-design/icons';
 import type { ColumnsType } from 'antd/es/table';
@@ -25,9 +25,10 @@ import {
 } from '../../utils/permissions';
 import { getOwnerOptions, getTasks } from '../../api/tasks';
 import type { MemberOption } from '../../types/task';
-import { TASK_STATUS_MAP, taskStatusLabel, taskTypeTag, taskUrgency } from '../../constants/taskFields';
+import { TASK_STATUS_MAP, taskStatusLabel, taskTypeTag } from '../../constants/taskFields';
 import type { DesignTask } from '../../types/task';
 import PageContainer from '../../components/PageContainer';
+import PersonName from '../../components/PersonName';
 import PageHeader from '../../components/PageHeader';
 import { getErrorMessage } from '../../utils/format';
 
@@ -148,12 +149,11 @@ const TaskList: React.FC = () => {
         return (
           <Flex vertical gap={2} align="center">
             <Tooltip title="排队中的任务按需求时间由近到远排序，无需求时间的按录入先后排在后面">
-              <Tag
-                color={seq === 1 ? 'red' : seq <= 3 ? 'orange' : 'default'}
-                style={{ marginInlineEnd: 0 }}
-              >
+              {/* [调整 2026-12-11] 彩色 Tag → 等宽编号文字：排期靠前用品牌色，
+                  其余中性。一屏只有"真正紧急"的东西才配红/橙。 */}
+              <span className={`task-seq${seq <= 3 ? ' task-seq--hot' : ''}`}>
                 第 {seq} 位
-              </Tag>
+              </span>
             </Tooltip>
             {record.queue_no && (
               <Tooltip
@@ -181,10 +181,9 @@ const TaskList: React.FC = () => {
       render: (_: string, record) => (
         <Flex vertical gap={2} style={{ minWidth: 0 }}>
           {/* [改造 2026-11-03] 标题在上加粗，编号在下减弱 */}
-          <Flex gap={4} align="center" style={{ minWidth: 0 }}>
-            <Tag color={taskTypeTag(record.task_type).color} style={{ marginInlineEnd: 0, flex: '0 0 auto' }}>
-              {taskTypeTag(record.task_type).label}
-            </Tag>
+          <Flex gap={6} align="center" style={{ minWidth: 0 }}>
+            {/* [调整 2026-12-11] 类型标签降为一行弱化文字：它是分类，不表达状态 */}
+            <span className="task-type">{taskTypeTag(record.task_type).label}</span>
             <Text strong ellipsis={{ tooltip: record.title }}>{record.title}</Text>
           </Flex>
           <Text type="secondary" style={{ fontSize: 12 }} ellipsis={{ tooltip: record.oa_no }}>
@@ -205,12 +204,15 @@ const TaskList: React.FC = () => {
             <Tag color={meta?.color || 'default'} style={{ marginInlineEnd: 0 }}>
               {taskStatusLabel(value)}
             </Tag>
-            <Flex gap={4} wrap>
-              <Tag color={taskUrgency(record.urgency).color} style={{ marginInlineEnd: 0 }}>
-                {taskUrgency(record.urgency).label}
-              </Tag>
-              {record.is_overdue && <Tag color="red" style={{ marginInlineEnd: 0 }}>已逾期</Tag>}
-            </Flex>
+            {/* [调整 2026-12-11] 紧急度与逾期不再各占一个彩底标签：
+                普通状态不配颜色，紧急用橙、十分紧急与逾期用红，颜色只说明问题 */}
+            {(record.urgency === 'critical' || record.urgency === 'urgent' || record.is_overdue) && (
+              <Flex gap={8} wrap>
+                {record.urgency === 'critical' && <span className="queue__flag">十分紧急</span>}
+                {record.urgency === 'urgent' && <span className="queue__flag--warn">紧急</span>}
+                {record.is_overdue && <span className="queue__flag">已逾期</span>}
+              </Flex>
+            )}
           </Flex>
         );
       },
@@ -251,15 +253,10 @@ const TaskList: React.FC = () => {
       // 列表首屏更需要看到"谁提的需求"，负责人可在详情页查看。
       title: '申请人',
       dataIndex: 'applicant_name',
-      width: 100,
+      width: 140,
+      // [调整 2026-12-11] 统一「姓名（工号）」，点击姓名弹出人员简介
       render: (value: string | null, record) => (
-        value ? (
-          <Text ellipsis={{ tooltip: value }}>{value}</Text>
-        ) : (
-          <Text type="secondary" ellipsis={{ tooltip: record.applicant_user_id || '' }}>
-            {record.applicant_user_id || '—'}
-          </Text>
-        )
+        <PersonName name={value} employeeId={record.applicant_user_id} />
       ),
     },
   ];
@@ -296,7 +293,8 @@ const TaskList: React.FC = () => {
         }
       />
 
-      <Card style={{ marginBottom: 16 }}>
+      {/* [调整 2026-12-11] 筛选区去卡片化：改为页面级筛选条，与下方表格用一根发丝线分界 */}
+      <div className="filters filters--stacked">
         {/* [新增 2026-10-20] 需求分组页签：所有 / 未完成（默认）/ 已完成 / 已作废。
             切换页签时清空「状态」精确筛选，避免「已完成 + 状态=排队」这类组合筛出空列表。 */}
         <Segmented
@@ -307,7 +305,6 @@ const TaskList: React.FC = () => {
             setPage(1);
           }}
           options={STATUS_GROUP_OPTIONS}
-          style={{ marginBottom: 12 }}
         />
 
         {/* [修复 2026-10-05] 筛选区改为「始终占一行」：
@@ -377,10 +374,11 @@ const TaskList: React.FC = () => {
             </Space>
           </div>
         </Flex>
-      </Card>
+      </div>
 
-      <Card>
-        <Table<DesignTask>
+      <section className="panel">
+        <div className="panel__body panel__body--flush">
+          <Table<DesignTask>
           rowKey="id"
           size="middle"
           loading={loading}
@@ -412,7 +410,8 @@ const TaskList: React.FC = () => {
             },
           }}
         />
-      </Card>
+        </div>
+      </section>
     </PageContainer>
   );
 };

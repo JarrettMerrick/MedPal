@@ -1,0 +1,175 @@
+/*
+ * Copyright (c) 2026 Jarrett Merrick Zhang (zjm20@vip.qq.com)
+ * Licensed under the MIT License. See LICENSE file for details.
+ *
+ * 设计令牌（唯一变量源）
+ * ==================
+ * [新增 2026-12-11] 全站视觉数值的唯一来源，替代原 neu-tokens.css（357 行）
+ * 与 neumorphism.css（945 行）两套皮肤系统。
+ *
+ * 结构：
+ *   1) 语义色（浅色为默认值，深色由 [data-color-mode='dark'] 覆盖）
+ *   2) 排版（中文优先的字体栈与字号阶梯）
+ *   3) 形状 / 阴影 / 动效
+ *   （原第 4 项「旧变量兼容别名」已随 P5 迁移完成删除）
+ *
+ * 约定：
+ *   - 组件与页面只允许引用本文件的变量，禁止散落硬编码色值（WEB-11）；
+ *   - 深浅两套值必须成对出现，缺一个就会在对应模式下回落到浅色语义；
+ *   - 品牌色只表达"态度"（主操作 / 当前选中 / 关键状态），不得用作大面积底色。
+ */
+
+:root {
+  /* ==================== 1. 品牌色（深松绿） ====================
+     [改造 2026-12-11] 由 #0B656E（青）改为 #1C4A43（深松绿）：
+     青色在浅色界面上偏"医疗设备面板"，压暗并转向绿相后更接近印刷墨与导视牌，
+     放在大面积暖灰底上不抢戏；白字对比度 9.9:1，做文字色也完全够用。 */
+  --accent: #1c4a43;
+  --accent-hover: #173d37;
+  --accent-strong: #12312c;
+  --accent-soft: #e7edea;
+  --accent-soft-hover: #dce5e1;
+  --accent-border: #a9c2bc;
+  --text-on-accent: #ffffff;
+
+  /* ==================== 2. 中性色（暖灰阶） ====================
+     [改造 2026-12-11] 由"冷灰底 + 暖米面板"改为**全暖灰**：
+     冷暖混搭会让界面显脏、显廉价，这一版所有中性色统一在同一温度上
+     （色相约 40°，饱和 4~8%），观感是"纸与墨"，而不是"网页灰"。
+     层级仍靠"底色差 + 一根发丝线"表达，不靠阴影。 */
+  --bg-page: #f1efe9;
+  --bg-surface: #ffffff;
+  --bg-subtle: #f0eee8;
+  --bg-hover: #ece9e2;
+  --bg-active: #e5e1d8;
+  /* 外壳（侧栏 / 顶栏）：比页底亮、比面板略暖，形成"壳 → 底 → 面板"三级 */
+  --bg-chrome: #fbfaf6;
+
+  /* 面板底：纯白（与页面底形成干净的一格差），悬停用暖灰 */
+  --bg-paper: #ffffff;
+  --bg-paper-hover: #f6f4ef;
+  --line-paper: #e4dfd4;
+
+  --line-soft: #e2ded4;
+  --line-softer: #eeeae2;
+
+  --text-1: #1a1815;
+  --text-2: #565049;
+  --text-3: #665f55;
+  --text-placeholder: #9a9286;
+  --text-disabled: #b5aea3;
+  --text-icon: #7a7367;
+
+  /* ==================== 3. 语义色 ====================
+     只表达状态，不参与装饰；统一压暗一档并偏暖，
+     与墨绿主色、暖灰底同处一个色温，不再出现刺眼的纯红/纯绿。 */
+  --ok: #2e6b4f;
+  --warn: #8a5a18;
+  --danger: #9b2c25;
+  --ok-soft: #e9f0ea;
+  --warn-soft: #f7eee0;
+  --danger-soft: #f8e9e6;
+  --switch-off-bg: #9a9286;
+
+  /* ==================== 4. 排版 ====================
+     中文优先：先声明系统中文字体，再回落到通用无衬线；
+     内网环境不加载外部字体，避免首屏等待与离线失效。 */
+  --font-sans: system-ui, -apple-system, 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB',
+    'Microsoft YaHei', 'Source Han Sans SC', 'Noto Sans SC', sans-serif;
+  --font-mono: ui-monospace, 'SF Mono', 'JetBrains Mono', 'Cascadia Mono', Consolas,
+    'Courier New', monospace;
+
+  --font-xs: 12px;
+  --font-sm: 13px;
+  --font-base: 14px;
+  --font-lg: 16px;
+  --font-title: 20px;
+  --line-height: 1.6;
+
+  /* ==================== 5. 形状 ==================== */
+  --radius-xs: 4px;
+  --radius-sm: 6px;
+  --radius-control: 8px;
+  --radius-card: 10px;
+  --radius-panel: 12px;
+
+  /* ==================== 6. 阴影 ====================
+     只用于"确实浮起来"的元素（弹层、抽屉），静态卡片一律靠边框分层。 */
+  --shadow-sm: 0 1px 2px rgba(15, 26, 29, 0.05);
+  --shadow-md: 0 2px 8px rgba(15, 26, 29, 0.07);
+  --shadow-lg: 0 12px 32px rgba(15, 26, 29, 0.12);
+
+  /* ==================== 7. 动效 ====================
+     一个缓动曲线、三档时长；只动颜色、背景、边框、位移，不动宽高。 */
+  --ease-out: cubic-bezier(0.2, 0.7, 0.3, 1);
+  --dur-fast: 120ms;
+  --dur-base: 180ms;
+  --dur-panel: 220ms;
+
+  --focus-ring: 0 0 0 3px rgba(28, 74, 67, 0.22);
+
+  /* [删除 2026-12-11] 原「兼容别名」（--neu-*）已随 P5 迁移完成移除：
+     全站不再有任何 --neu- 引用，存量页面直接用语义变量。 */
+
+  /* 滚动条 */
+  --scrollbar-size: 10px;
+  --scrollbar-thumb: #c6d0d2;
+  --scrollbar-thumb-hover: #aebabc;
+
+  color-scheme: light;
+}
+
+/* ==================== 深色模式 ====================
+   深色下不靠阴影表达层级（阴影在黑底上不可见），改为表面逐级提亮 +
+   一根稍亮的发丝线；品牌色提亮两档，保证在深底上足够醒目。 */
+[data-color-mode='dark'] {
+  /* 深色下主色提亮到浅松绿，深色文字压在按钮上，对比度足够 */
+  --accent: #7fb8ac;
+  --accent-hover: #93c8bd;
+  --accent-strong: #6aa79b;
+  --accent-soft: rgba(127, 184, 172, 0.14);
+  --accent-soft-hover: rgba(127, 184, 172, 0.2);
+  --accent-border: rgba(127, 184, 172, 0.38);
+  --text-on-accent: #08201c;
+
+  --bg-page: #121110;
+  --bg-surface: #191714;
+  --bg-subtle: #1e1c18;
+  --bg-hover: #24211d;
+  --bg-active: #2a2722;
+  --bg-chrome: #171512;
+
+  /* 深色下面板比页面底提亮一格，维持"纸浮在桌上"的关系 */
+  --bg-paper: #191714;
+  --bg-paper-hover: #211e1a;
+  --line-paper: #2b2722;
+
+  --line-soft: #2b2722;
+  --line-softer: #221f1b;
+
+  --text-1: #ede9e1;
+  --text-2: #b4ada1;
+  --text-3: #8c857a;
+  --text-placeholder: #77706a;
+  --text-disabled: #5a544c;
+  --text-icon: #8c857a;
+
+  --ok: #5fa977;
+  --warn: #d09a4e;
+  --danger: #d97a6f;
+  --ok-soft: rgba(95, 169, 119, 0.14);
+  --warn-soft: rgba(208, 154, 78, 0.14);
+  --danger-soft: rgba(217, 122, 111, 0.14);
+  --switch-off-bg: #5a544c;
+
+  --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.4);
+  --shadow-md: 0 2px 8px rgba(0, 0, 0, 0.45);
+  --shadow-lg: 0 12px 32px rgba(0, 0, 0, 0.55);
+
+  --focus-ring: 0 0 0 3px rgba(127, 184, 172, 0.3);
+
+  --scrollbar-thumb: #3a352f;
+  --scrollbar-thumb-hover: #4a443c;
+
+  color-scheme: dark;
+}

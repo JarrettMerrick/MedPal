@@ -825,6 +825,24 @@ def _validate_transition(task: DesignTask, to_status: str, user: User) -> None:
     )
 
 
+def _assert_review_matches_status(summary: dict, to_status: str) -> None:
+    """[新增 2026-12-11] 判定结论与目标状态必须一致（申请人 / 品牌部共用）。
+
+    抽出公共校验的原因：申请人逐份判定与品牌部逐份判定走的是同一套
+    「全部通过 ↔ 审核通过、有退回 ↔ 退回修改」约束，两处各写一遍容易走偏。
+    """
+    if summary["all_approved"] and to_status == STATUS_REVISING:
+        raise HTTPException(
+            status_code=400,
+            detail="设计文件已全部通过，请选择「审核通过」流转，而非「退回修改」",
+        )
+    if not summary["all_approved"] and to_status != STATUS_REVISING:
+        raise HTTPException(
+            status_code=400,
+            detail="存在被退回的设计文件，请选择「退回修改」流转",
+        )
+
+
 def change_status(
     db: Session, task: DesignTask, payload, user: User, ip: str | None = None,
 ) -> DesignTask:
@@ -855,45 +873,71 @@ def change_status(
     # [新增 2026-11-04] 审核结论处理：
     #   1) 设计文件逐份判定（全部通过 → 只能选「审核通过」；有退回 → 只能选「退回修改」）；
     #   2) 审核文件留痕必填（「无需审核」显式豁免，此时设计文件自动置为通过并入库）。
+    #   [新增 2026-12-11] 申请人审核：由需求发起人直接放行，不需要审核附件；
+    #   申请人路径与设计师路径等价，谁先审核成功谁生效（状态离开「审核中」后另一路径即不可用）。
     if from_status == STATUS_REVIEWING and to_status in (
         STATUS_PENDING_PURCHASE, STATUS_TO_CONFIRM, STATUS_REVISING,
     ):
-        skip_review = bool(getattr(payload, "skip_review", False))
-        if skip_review:
-            approved_count = approve_all_design_files(db, task, user)
-            if approved_count:
-                logger.info(
-                    "[task-review] 无需审核，设计文件自动通过 task=%s count=%s", task.id, approved_count,
-                )
-        else:
+        is_applicant = (task.applicant_user_id or "") == user.employee_id
+        if is_applicant:
             pending = pending_design_files(task)
-            if pending:
-                reviews = getattr(payload, "design_file_reviews", None) or []
-                if not reviews:
-                    raise HTTPException(
-                        status_code=400,
-                        detail=f"请先完成全部设计文件判定，仍有 {len(pending)} 个待审核",
-                    )
+            review_remark = (getattr(payload, "remark", None) or "").strip() or None
+            reviews = getattr(payload, "design_file_reviews", None) or []
+            if pending and reviews:
+                # [新增 2026-12-11] 申请人逐份判定：与品牌部同一套校验（必须覆盖全部
+                # 待审文件、退回必填原因、结论与目标状态一致），但仍豁免审核附件上传。
                 summary = apply_design_file_reviews(db, task, reviews, user)
-                if summary["all_approved"] and to_status == STATUS_REVISING:
-                    raise HTTPException(
-                        status_code=400,
-                        detail="设计文件已全部通过，请选择「审核通过」流转，而非「退回修改」",
+                _assert_review_matches_status(summary, to_status)
+            elif pending:
+                # 未传逐份判定时保持既有简化行为：退回 = 全部退回，通过 = 全部通过
+                if to_status == STATUS_REVISING:
+                    apply_design_file_reviews(
+                        db, task,
+                        [
+                            {
+                                "attachment_id": item.id,
+                                "result": REVIEW_STATUS_REJECTED,
+                                "remark": review_remark or "申请人退回修改",
+                            }
+                            for item in pending
+                        ],
+                        user,
                     )
-                if not summary["all_approved"] and to_status != STATUS_REVISING:
-                    raise HTTPException(
-                        status_code=400,
-                        detail="存在被退回的设计文件，请选择「退回修改」流转",
-                    )
-            has_review_file = any(
-                (item.purpose or ATTACHMENT_PURPOSE_ATTACHMENT) == ATTACHMENT_PURPOSE_REVIEW_SHOT
-                for item in task.attachments
+                else:
+                    approve_all_design_files(db, task, user)
+            logger.info(
+                "[task-review] 申请人直接审核 task=%s to=%s files=%s 逐份=%s",
+                task.id, to_status, len(pending), bool(reviews),
             )
-            if not has_review_file:
-                raise HTTPException(
-                    status_code=400,
-                    detail="审核通过或退回修改前请先上传审核文件（审核截图/审核意见）",
+        else:
+            skip_review = bool(getattr(payload, "skip_review", False))
+            if skip_review:
+                approved_count = approve_all_design_files(db, task, user)
+                if approved_count:
+                    logger.info(
+                        "[task-review] 无需审核，设计文件自动通过 task=%s count=%s",
+                        task.id, approved_count,
+                    )
+            else:
+                pending = pending_design_files(task)
+                if pending:
+                    reviews = getattr(payload, "design_file_reviews", None) or []
+                    if not reviews:
+                        raise HTTPException(
+                            status_code=400,
+                            detail=f"请先完成全部设计文件判定，仍有 {len(pending)} 个待审核",
+                        )
+                    summary = apply_design_file_reviews(db, task, reviews, user)
+                    _assert_review_matches_status(summary, to_status)
+                has_review_file = any(
+                    (item.purpose or ATTACHMENT_PURPOSE_ATTACHMENT) == ATTACHMENT_PURPOSE_REVIEW_SHOT
+                    for item in task.attachments
                 )
+                if not has_review_file:
+                    raise HTTPException(
+                        status_code=400,
+                        detail="审核通过或退回修改前请先上传审核文件（审核截图/审核意见）",
+                    )
 
     remark = (getattr(payload, "remark", None) or "").strip() or None
 

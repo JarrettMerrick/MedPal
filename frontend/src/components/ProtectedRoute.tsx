@@ -14,7 +14,7 @@ const ProtectedRoute: React.FC<{ children: React.ReactNode }> = ({ children }) =
     return (
       <div
         className="min-h-screen flex items-center justify-center"
-        style={{ background: 'var(--neu-page-bg)' }}
+        style={{ background: 'var(--bg-page)' }}
       >
         <div className="text-center">
           <div

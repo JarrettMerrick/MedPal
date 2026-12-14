@@ -22,6 +22,9 @@ import { copyText } from '../../utils/clipboard';
 import { signageLocation } from '../../utils/signageLocation';
 // [调整 2026-09-17] 楼层展示统一走 utils/floor（楼层号已为 F3/B1 字母编号）
 import { floorLabel } from '../../utils/floor';
+// [新增 2026-12-11] 统一页面容器与页头：本页原先直接渲染筛选条，没有页面标题
+import PageContainer from '../../components/PageContainer';
+import PageHeader from '../../components/PageHeader';
 
 const { Option } = Select;
 
@@ -211,7 +214,16 @@ const SignageList: React.FC = () => {
   ];
 
   return (
-    <div>
+    <PageContainer>
+      <PageHeader
+        title="标识查询"
+        extra={hasPermission(user, PERM_SIGNAGE_CREATE) ? (
+          <Button type="primary" icon={<PlusOutlined />} onClick={() => navigate('/signages/new')}>新增标识</Button>
+        ) : undefined}
+      />
+
+      {/* [调整 2026-12-11] 状态页签与筛选控件合成一条筛选条：去卡片化，底部发丝线与表格分界 */}
+      <div className="filters filters--stacked">
       {/* [调整 2026-10-20] 状态页签精简为 4 个分组：全部 / 正常 / 破损 / 已拆除。
           「破损」合并轻微破损 + 严重损坏 + 维修处理中，并在页签上显示红点数量。 */}
       <Segmented
@@ -234,10 +246,9 @@ const SignageList: React.FC = () => {
           },
           { value: 'removed', label: '已拆除' },
         ]}
-        style={{ marginBottom: 12 }}
       />
 
-      <div style={{ marginBottom: 16, display: 'flex', justifyContent: 'space-between' }}>
+      <div className="filters__row">
         <Space wrap>
           {/* [修复 2026-09-05] 补充 id：消除「表单元素缺少 id/name」可访问性告警 */}
           <Input id="signage-search" placeholder="搜索编码/名称" value={search} onChange={(e) => setSearch(e.target.value)}
@@ -278,11 +289,13 @@ const SignageList: React.FC = () => {
             {categoryOptions.map((c) => <Option key={c} value={c}>{c}</Option>)}
           </Select>
         </Space>
-        {hasPermission(user, PERM_SIGNAGE_CREATE) && (
-          <Button type="primary" icon={<PlusOutlined />} onClick={() => navigate('/signages/new')}>新增标识</Button>
-        )}
+        <span className="filters__count">共 {total} 条</span>
       </div>
+      </div>
+
       {/* [调整 2026-10-20] 固定列宽布局：6 列合计约 660px + 名称自适应，单屏完整展示 */}
+      <section className="panel">
+        <div className="panel__body panel__body--flush">
       <Table
         columns={columns}
         dataSource={data}
@@ -291,7 +304,9 @@ const SignageList: React.FC = () => {
         tableLayout="fixed"
         pagination={{ current: page, pageSize, total, onChange: (p, ps) => { setPage(p); setPageSize(ps); } }}
       />
-    </div>
+        </div>
+      </section>
+    </PageContainer>
   );
 };
 

@@ -23,6 +23,8 @@ import { SIGNAGE_STATUS_OPTIONS } from '../../constants/signageStatus';
 // [改进 2026-09-21 / Q-12] 统一错误文案提取（detail 优先、按状态码回落、message 兜底）
 import api, { getErrorMessage } from '../../api/client';
 import { formatDateTimeStandard } from '../../utils/time';
+import PageContainer from '../../components/PageContainer';
+import PageHeader from '../../components/PageHeader';
 
 const { Text } = Typography;
 
@@ -265,7 +267,9 @@ const SignageExport: React.FC = () => {
   };
 
   return (
-    <Space direction="vertical" style={{ width: '100%' }} size={16}>
+    <PageContainer>
+      <PageHeader title="标识数据导出" />
+      <Space direction="vertical" style={{ width: '100%' }} size={16}>
       <Card title="筛选条件" loading={optionsLoading}>
         <Space wrap>
           <Select
@@ -455,7 +459,8 @@ const SignageExport: React.FC = () => {
       </Card>
 
       <Divider style={{ margin: 0 }} />
-    </Space>
+      </Space>
+    </PageContainer>
   );
 };
 

@@ -182,7 +182,9 @@ const AnnouncementModal: React.FC<AnnouncementModalProps> = ({
     <Modal
       open={open}
       title={announcement?.title || '历史公告'}
-      width={680}
+      // [调整 2026-12-11] 登录公告弹窗宽度 680 → 1024：原宽度下正文与表格过于拥挤，
+      // 至少 1024px 才接近正常阅读宽度（小屏由 antd 自动收缩适配）
+      width={1024}
       centered
       closable={!requireComplete}
       maskClosable={!requireComplete}

@@ -7,7 +7,7 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react';
 // [修复 2026-09-17] 移除静态 message：改用 App.useApp() 实例（静态方法无法消费动态主题）
 import {
-  App, Card, Tabs, Input, Button, Descriptions, Tag, Radio, List, Modal,
+  App, Tabs, Input, Button, Descriptions, Radio, List, Modal,
   DatePicker, Space, Typography, AutoComplete, Image,
 } from 'antd';
 import {
@@ -23,6 +23,8 @@ import {
 import { getErrorMessage } from '../../api/client';
 import { compressImageFile } from '../../utils/imageUtils';
 import { formatDateTimeStandard } from '../../utils/time';
+// [新增 2026-12-11] 巡检提交人按「姓名（工号）」展示
+import { formatPersonLabel } from '../../utils/person';
 // [新增 2026-10-26] 院区级标识的位置文案（不属于任何楼栋时标注「院区级」）
 import { signageLocation } from '../../utils/signageLocation';
 import type { Signage, SignageInspectionRecord } from '../../api/signage';
@@ -305,44 +307,59 @@ const SignageMobile: React.FC = () => {
     if (key === 'history') loadHistory(1);
   };
 
-  // [调整 2026-10-20] 巡检历史改为卡片列表：本页是移动端窄容器（maxWidth 600），
+  // [调整 2026-12-10] 巡检历史改为卡片列表：本页是移动端窄容器（maxWidth 600），
   // 7 列表格在 568px 内必然挤压；卡片按「状态 + 编号 + 时间 / 名称 / 提交人 + 详情」组织，
   // 无需横向滚动即可读全。
+  // [调整 2026-12-11] 卡片堆叠 → List.Item 发丝线行（与全站「行式列表」节奏一致）；
+  // 状态改圆点+文字，仅问题状态上色（严重损坏=红，其余异常=橙，正常/已拆除=中性）
+  const statusDotColor = (value?: string) =>
+    value === 'severely_damaged' ? 'var(--danger)'
+      : (!value || value === 'normal' || value === 'removed') ? 'var(--text-3)'
+        : 'var(--warn)';
+
   const renderHistoryItem = (r: SignageInspectionRecord) => {
     const meta = SIGNAGE_STATUS_MAP[r.result];
     return (
-      <Card size="small" style={{ marginBottom: 8 }} styles={{ body: { padding: 12 } }}>
-        <Space size={6} wrap>
-          <Tag color={meta?.color || 'default'} style={{ marginInlineEnd: 0 }}>
-            {meta?.label || r.result}
-          </Tag>
-          <Link to={`/signages/${r.signage_id}`}>{r.signage_code || '-'}</Link>
-          <Text type="secondary" style={{ fontSize: 12 }}>
-            {formatDateTimeStandard(r.created_at)}
-          </Text>
-        </Space>
-        <div style={{ marginTop: 4 }}>
-          <Text ellipsis={{ tooltip: r.signage_name }}>{r.signage_name || '-'}</Text>
+      <List.Item>
+        <div style={{ width: '100%' }}>
+          <Space size={6} wrap>
+            <span className="person-card__type">
+              <i className="person-card__dot" style={{ background: statusDotColor(r.result) }} />
+              {meta?.label || r.result}
+            </span>
+            <Link to={`/signages/${r.signage_id}`}>{r.signage_code || '-'}</Link>
+            <Text type="secondary" style={{ fontSize: 12 }}>
+              {formatDateTimeStandard(r.created_at)}
+            </Text>
+          </Space>
+          <div style={{ marginTop: 4 }}>
+            <Text ellipsis={{ tooltip: r.signage_name }}>{r.signage_name || '-'}</Text>
+          </div>
+          <div style={{ marginTop: 4, display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
+            <Text
+              type="secondary"
+              style={{ fontSize: 12, minWidth: 0 }}
+              ellipsis={{ tooltip: r.notes || '' }}
+            >
+              提交人：{formatPersonLabel(r.inspector_name, r.inspector)}{r.notes ? ` · ${r.notes}` : ''}
+            </Text>
+            <Button type="link" size="small" style={{ paddingInline: 0 }} onClick={() => setDetail(r)}>
+              详情
+            </Button>
+          </div>
         </div>
-        <div style={{ marginTop: 4, display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
-          <Text
-            type="secondary"
-            style={{ fontSize: 12, minWidth: 0 }}
-            ellipsis={{ tooltip: r.notes || '' }}
-          >
-            提交人：{r.inspector || '-'}{r.notes ? ` · ${r.notes}` : ''}
-          </Text>
-          <Button type="link" size="small" style={{ paddingInline: 0 }} onClick={() => setDetail(r)}>
-            详情
-          </Button>
-        </div>
-      </Card>
+      </List.Item>
     );
   };
 
   const checkinNode = (
     <>
-      <Card title="第一步：获取标识编号" style={{ marginBottom: 16 }}>
+      {/* [调整 2026-12-11] Card → panel：分区容器统一为「白底 + 发丝线 + 栏头」 */}
+      <section className="panel">
+        <div className="panel__head">
+          <span className="panel__title">第一步：获取标识编号</span>
+        </div>
+        <div className="panel__body">
         <Space.Compact style={{ width: '100%', marginBottom: 12 }}>
           <AutoComplete
             id="inspection-code"
@@ -375,26 +392,38 @@ const SignageMobile: React.FC = () => {
         <Text type="secondary" style={{ display: 'block', marginTop: 8, fontSize: 12 }}>
           支持两种巡检方式：手动输入标识编号，或调用摄像头扫描标识二维码自动获取编号
         </Text>
-      </Card>
+        </div>
+      </section>
 
       {signage && (
         <>
-          <Card title="标识信息" style={{ marginBottom: 16 }}>
+          <section className="panel">
+            <div className="panel__head">
+              <span className="panel__title">标识信息</span>
+            </div>
+            <div className="panel__body">
             <Descriptions column={1} bordered size="small">
               <Descriptions.Item label="编码">{signage.code}</Descriptions.Item>
               <Descriptions.Item label="名称">{signage.name}</Descriptions.Item>
               <Descriptions.Item label="分类">{signage.category}</Descriptions.Item>
               <Descriptions.Item label="当前状态">
-                <Tag color={SIGNAGE_STATUS_MAP[signage.status]?.color}>
+                {/* [调整 2026-12-11] 彩色 Tag → 圆点+文字，仅问题状态上色 */}
+                <span className="person-card__type">
+                  <i className="person-card__dot" style={{ background: statusDotColor(signage.status) }} />
                   {SIGNAGE_STATUS_MAP[signage.status]?.label || signage.status}
-                </Tag>
+                </span>
               </Descriptions.Item>
               <Descriptions.Item label="位置">
                 {signageLocation(signage.campus, signage.building, signage.floor)}
               </Descriptions.Item>
             </Descriptions>
-          </Card>
-          <Card title="第二步：提交巡检结果" style={{ marginBottom: 16 }}>
+            </div>
+          </section>
+          <section className="panel">
+            <div className="panel__head">
+              <span className="panel__title">第二步：提交巡检结果</span>
+            </div>
+            <div className="panel__body">
             <Text type="secondary" style={{ display: 'block', marginBottom: 8 }}>
               选择标识状态（选项来自现有状态字段）：
             </Text>
@@ -405,7 +434,11 @@ const SignageMobile: React.FC = () => {
             >
               {SIGNAGE_STATUS_OPTIONS.map((s) => (
                 <Radio key={s.value} value={s.value}>
-                  <Tag color={s.color}>{s.label}</Tag>
+                  {/* [调整 2026-12-11] 选项标签去色块：圆点+文字，仅问题状态上色 */}
+                  <span className="person-card__type">
+                    <i className="person-card__dot" style={{ background: statusDotColor(s.value) }} />
+                    {s.label}
+                  </span>
                 </Radio>
               ))}
             </Radio.Group>
@@ -420,7 +453,8 @@ const SignageMobile: React.FC = () => {
             <Button type="primary" block onClick={openPhotoModal}>
               提交巡检
             </Button>
-          </Card>
+            </div>
+          </section>
 
           {/* [新增 2026-09-07] 拍照/上传照片弹窗：可选照片，不上传也可直接提交 */}
           <Modal
@@ -494,7 +528,8 @@ const SignageMobile: React.FC = () => {
 
   const historyNode = (
     <>
-      <Card style={{ marginBottom: 16 }}>
+      {/* [调整 2026-12-11] 筛选卡 → 全局 .filters 筛选条（控件在窄容器内自然换行堆叠） */}
+      <div className="filters">
         <Space direction="vertical" style={{ width: '100%' }} size={8}>
           <RangePicker
             style={{ width: '100%' }}
@@ -530,8 +565,12 @@ const SignageMobile: React.FC = () => {
             重置筛选
           </Button>
         </Space>
-      </Card>
-      <Card title={`巡检记录（共 ${historyTotal} 条）`}>
+      </div>
+      <section className="panel">
+        <div className="panel__head">
+          <span className="panel__title">巡检记录（共 {historyTotal} 条）</span>
+        </div>
+        <div className="panel__body panel__body--flush">
         <List
           loading={historyLoading}
           dataSource={history}
@@ -546,7 +585,8 @@ const SignageMobile: React.FC = () => {
             showTotal: (t) => `共 ${t} 条`,
           }}
         />
-      </Card>
+        </div>
+      </section>
     </>
   );
 
@@ -580,16 +620,19 @@ const SignageMobile: React.FC = () => {
             </Descriptions.Item>
             <Descriptions.Item label="标识名称">{detail.signage_name || '-'}</Descriptions.Item>
             <Descriptions.Item label="巡检状态">
-              <Tag color={SIGNAGE_STATUS_MAP[detail.result]?.color}>
+              {/* [调整 2026-12-11] 彩色 Tag → 圆点+文字，仅问题状态上色 */}
+              <span className="person-card__type">
+                <i className="person-card__dot" style={{ background: statusDotColor(detail.result) }} />
                 {SIGNAGE_STATUS_MAP[detail.result]?.label || detail.result}
-              </Tag>
+              </span>
             </Descriptions.Item>
             <Descriptions.Item label="标识当前状态">
-              <Tag color={SIGNAGE_STATUS_MAP[detail.signage_status || '']?.color}>
+              <span className="person-card__type">
+                <i className="person-card__dot" style={{ background: statusDotColor(detail.signage_status || undefined) }} />
                 {SIGNAGE_STATUS_MAP[detail.signage_status || '']?.label || detail.signage_status || '-'}
-              </Tag>
+              </span>
             </Descriptions.Item>
-            <Descriptions.Item label="提交人">{detail.inspector || '-'}</Descriptions.Item>
+            <Descriptions.Item label="提交人">{formatPersonLabel(detail.inspector_name, detail.inspector)}</Descriptions.Item>
             <Descriptions.Item label="备注">{detail.notes || '-'}</Descriptions.Item>
           </Descriptions>
         )}

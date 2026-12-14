@@ -101,24 +101,29 @@ const TaskReport: React.FC = () => {
         }
       />
 
-      <Card style={{ marginBottom: 16 }}>
+      {/* [调整 2026-12-11] 汇总数字改用概览面板：与工作台、标识总览同一套指标语言 */}
+      <section className="panel">
+        <div className="panel__body">
+        <div className="overview">
         <Row gutter={[16, 16]}>
           <Col xs={12} md={8}>
             <Text type="secondary">完成安装任务数</Text>
-            <div style={{ fontSize: 22, fontWeight: 600 }}>{report?.total.task_count ?? 0}</div>
+            <div className="overview__value">{report?.total.task_count ?? 0}</div>
           </Col>
           <Col xs={12} md={8}>
             <Text type="secondary">安装明细行数</Text>
-            <div style={{ fontSize: 22, fontWeight: 600 }}>{report?.total.item_count ?? 0}</div>
+            <div className="overview__value">{report?.total.item_count ?? 0}</div>
           </Col>
           <Col xs={12} md={8}>
             <Text type="secondary">安装金额合计</Text>
-            <div style={{ fontSize: 22, fontWeight: 600 }}>
+            <div className="overview__value">
               {amountVisible ? `￥${Number(report?.total.install_total || 0).toFixed(2)}` : '无权限查看'}
             </div>
           </Col>
         </Row>
-      </Card>
+        </div>
+        </div>
+      </section>
 
       <Card title={`${year} 年按月汇总`} style={{ marginBottom: 16 }}>
         <Table<MonthlyRow>

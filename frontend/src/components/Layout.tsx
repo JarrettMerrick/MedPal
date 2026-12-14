@@ -65,15 +65,16 @@ import type { FeatureKey } from '../api/features';
 import { useUiPrefs } from '../contexts/UiPrefsContext';
 
 // [改进] Ant Design 组件（全部本地化，内网可用）
-import { Layout, Menu, Button, Dropdown, Space, Modal, Typography, Drawer, Avatar, theme } from 'antd';
+// [调整 2026-12-11] 顶栏改用 shell.css 布局后，不再需要 Space 与 theme.useToken()
+import { Layout, Menu, Button, Dropdown, Modal, Typography, Drawer, Avatar } from 'antd';
 import type { MenuProps } from 'antd';
 import {
   HomeOutlined, TeamOutlined, BankOutlined, FileTextOutlined,
   UserDeleteOutlined, DatabaseOutlined, UserOutlined,
   // [新增 2026-09-17] 文件管理菜单图标
   FolderOpenOutlined,
-  // [新增 2026-09-19] 界面外观切换入口图标（新拟物/经典、明暗模式）
-  BgColorsOutlined, BulbOutlined,
+  // [调整 2026-12-11] 皮肤切换入口删除后，BgColorsOutlined 不再使用
+  BulbOutlined,
   SafetyCertificateOutlined, MenuOutlined, TagsOutlined,
   LogoutOutlined, LockOutlined, MessageOutlined,
   MenuFoldOutlined, MenuUnfoldOutlined,
@@ -120,13 +121,11 @@ const { Text } = Typography;
  * 因为是 CSS 变量，内联样式同样生效，且**无需在 JS 中感知当前模式**。
  */
 const SIDER = {
-  bg: 'var(--neu-bg)',
-  border: 'var(--line-softer)',
+  bg: 'var(--bg-chrome)',
+  border: 'var(--line-soft)',
   text: 'var(--text-1)',
   textSecondary: 'var(--text-2)',
   textTertiary: 'var(--text-3)',
-  /** 品牌渐变为品牌资产，不随外观模式切换 */
-  logoBg: 'linear-gradient(135deg, #0E7F8A, #0A6771)',
 } as const;
 
 /** [新增 2026-09-11] 菜单权限：支持单个权限或权限数组（数组 = 任一满足即可显示） */
@@ -174,11 +173,13 @@ const navGroups: Array<{
   {
     title: '概览',
     items: [
-      { path: '/dashboard', label: '工作台', icon: <HomeOutlined /> },
+      // [调整 2026-12-11] 菜单名「工作台」→「工作面板」
+      { path: '/dashboard', label: '工作面板', icon: <HomeOutlined /> },
+      // [调整 2026-12-11] 菜单名「站内信」→「站内信息」
       // [新增 2026-09-11] 站内信：系统通知 + 管理员群发/私发的统一收件箱
       // [调整 2026-09-15] 门禁改为细粒度权限 message.view；feature 指明其受哪个单位级开关控制
       // [新增 2026-09-15] 未读红点：显示未读站内信数量（与顶栏铃铛、站内信页同源）
-      { path: '/messages', label: '站内信', icon: <MessageOutlined />, permission: PERM_MESSAGE_VIEW, feature: 'messages', badge: 'unread' },
+      { path: '/messages', label: '站内信息', icon: <MessageOutlined />, permission: PERM_MESSAGE_VIEW, feature: 'messages', badge: 'unread' },
       // [新增 2026-10-20] 历史公告：所有登录用户均可查看全部公告（未读加粗）
       // [调整 2026-10-21] 菜单名由「系统公告」改为「历史公告」，并接入公告功能开关
       { path: '/announcements', label: '历史公告', icon: <NotificationOutlined />, feature: 'announcement' },
@@ -335,13 +336,14 @@ const navGroups: Array<{
           // （见下方独立项；路由 /roles 与权限 role.view 均未改变）
         ],
       },
+      // [调整 2026-12-11] 菜单名「角色权限配置」→「角色权限」
       // [调整 2026-10-20] 角色权限配置独立为顶级菜单项，放在「系统设置」下方：
       //   - 权限不变：仍为 PERM_ROLE_VIEW（role.view）；
       //   - 路由不变：仍为 /roles（App.tsx 中 RoleGuard 未改动）；
       //   - 原先仅系统设置有权限、但无 role.view 的角色，依然看不到本项（不放大权限）。
       {
         path: '/roles',
-        label: '角色权限配置',
+        label: '角色权限',
         icon: <SafetyCertificateOutlined />,
         permission: PERM_ROLE_VIEW,
       },
@@ -387,9 +389,9 @@ const AppLayout: React.FC<{ children: React.ReactNode }> = ({ children }) => {
 
   const location = useLocation();
   const navigate = useNavigate();
-  const { token } = theme.useToken();
-  // [新增 2026-09-19] 界面外观偏好：供用户菜单切换「新拟物 / 经典」与「浅色 / 深色」
-  const { isNeu, isDark, toggleUiStyle, toggleColorMode } = useUiPrefs();
+  // [调整 2026-12-11] 顶栏与页脚改为样式类表达，不再需要读取 antd token
+  // [调整 2026-12-11] 皮肤收敛为一套后，这里只保留明暗切换
+  const { isDark, toggleColorMode } = useUiPrefs();
 
   // 响应式状态
   const isMobile = useMediaQuery('(max-width: 991px)'); // [改进] 替代手动 resize 监听
@@ -493,10 +495,17 @@ const AppLayout: React.FC<{ children: React.ReactNode }> = ({ children }) => {
     setMobileDrawerOpen(false);
   };
 
-  // 当前页面标题
+  // 当前页面标题（兜底与「工作面板」菜单名保持一致）
   const pageTitle = sortedNav.find(
     (item) => location.pathname.startsWith(item.path)
-  )?.label || '工作台';
+  )?.label || '工作面板';
+
+  // [新增 2026-12-11] 顶栏位置提示改为「分组 / 页面」：
+  // 只写页面名会与内容区标题重复，加上分组后才真正回答"我在哪一段"。
+  const activeNavGroup = navGroups.find((group) => group.items.some(
+    (item) => location.pathname.startsWith(item.path)
+      || item.children?.some((child) => location.pathname.startsWith(child.path)),
+  ));
 
   // [修复 2026-09-07] 受控展开：当前路由命中子菜单项时自动展开其父级子菜单，
   // 确保选中项可见；用户手动开合通过 onOpenKeysChange 正常生效
@@ -544,8 +553,24 @@ const AppLayout: React.FC<{ children: React.ReactNode }> = ({ children }) => {
     };
   }, [resetIdleTimer]);
 
+  // [调整 2026-12-11] 顶栏不再单独放角色标签与「问题反馈 / 退出」两个文字按钮：
+  //   一列四五个入口会互相争夺注意力，统一收进本菜单，顶栏只留通知与用户。
+  const roleText = user?.roles?.length
+    ? user.roles.map((r) => r.display_name || getRoleLabel(r.name)).join(' / ')
+    : user?.role ? getRoleLabel(user.role) : '';
+
   // ---- 用户下拉菜单 ----
   const userMenuItems: MenuProps['items'] = [
+    {
+      key: 'identity',
+      disabled: true,
+      label: (
+        <span style={{ fontSize: 12, color: 'var(--text-3)' }}>
+          {user?.name}{roleText ? ` · ${roleText}` : ''}
+        </span>
+      ),
+    },
+    { type: 'divider' },
     {
       key: 'profile',
       icon: <UserOutlined />,
@@ -558,23 +583,15 @@ const AppLayout: React.FC<{ children: React.ReactNode }> = ({ children }) => {
       label: '修改密码',
       onClick: () => setShowChangePwd(true),
     },
-    { type: 'divider' },
-    // [新增 2026-09-19] 界面外观切换入口：即时生效并记忆（localStorage），
-    // 便于用户按偏好选择与随时回退（新拟物对比度偏低，保留经典作为兜底选项）
     {
-      key: 'uiStyle',
-      // [文案调整 2026-09-21] 显示名改为「传统 / 时尚」，更贴合用户直觉：
-      //   时尚 = neu（新拟物，本项目的目标视觉）
-      //   传统 = classic（改造前的旧样式）
-      // 仅改显示文案，内部取值仍是 'neu' / 'classic'，不影响任何样式规则与已保存的偏好。
-      icon: <BgColorsOutlined />,
-      label: `界面风格：${isNeu ? '时尚' : '传统'}`,
-      onClick: toggleUiStyle,
+      key: 'feedback',
+      icon: <MessageOutlined />,
+      label: '问题反馈',
+      onClick: () => setShowFeedback(true),
     },
+    { type: 'divider' },
     {
       key: 'colorMode',
-      // [文案调整 2026-09-21] 显示名改为「白天 / 黑夜」，
-      //   白天 = light（浅色）· 黑夜 = dark（深色）
       icon: <BulbOutlined />,
       label: `明暗模式：${isDark ? '黑夜' : '白天'}`,
       onClick: toggleColorMode,
@@ -707,42 +724,22 @@ const AppLayout: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   // ---- 侧边栏内容（桌面端和移动端共用） ----
   const sidebarContent = (
     <div style={{ display: 'flex', flexDirection: 'column', height: '100%', overflow: 'hidden' }}>
-      {/* 品牌 Logo 区域 */}
-      {/* [调整 2026-09-19] 加 className="sider-brand"：新拟物模式下由
-          theme/neumorphism.css 改写为「凸起品牌块」（去描边、加圆角与双向阴影），
-          经典模式下不受影响（规则均限定在 [data-ui-style='neu'] 作用域内）。 */}
-      <div
-        className="sider-brand"
-        style={{
-          height: 64,
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'center',
-          gap: 10,
-          borderBottom: `1px solid ${SIDER.border}`,
-          flexShrink: 0,
-          padding: '0 16px',
-        }}
-      >
+      {/* 品牌区：Logo + 单位名，视觉由 shell.css 接管（无渐变底色、无阴影） */}
+      <div className="app-shell__brand">
         {/* [调整 2026-09-10] 高度固定 34px，宽度按 Logo 原始比例伸缩；
             上限取 min(110px, 100%)，避免超宽 Logo 挤压右侧单位名称 */}
         <BrandLogo height={34} style={{ flexShrink: 0, maxWidth: 'min(110px, 100%)' }} />
         {!(desktopCollapsed && !isMobile) && (
-          <Text
-            strong
-            style={{
-              color: SIDER.text, fontSize: 15, lineHeight: 1.3, whiteSpace: 'nowrap',
-              minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis',
-            }}
-          >
-            {branding.orgNameCn}
-          </Text>
+          <span className="app-shell__brand-text">{branding.orgNameCn}</span>
         )}
       </div>
 
       {/* 导航菜单 */}
       <Menu
         mode="inline"
+        // [调整 2026-12-12] inlineIndent 24→12：rc-menu 按 level 内联输出 padding-left（压过 CSS），
+        // 改为每级 12px 后配合容器 12px 内缩，一级文字起点仍为 24px
+        inlineIndent={12}
         selectedKeys={[selectedKey]}
         openKeys={openKeys}
         onOpenChange={handleMenuOpenChange}
@@ -750,17 +747,8 @@ const AppLayout: React.FC<{ children: React.ReactNode }> = ({ children }) => {
         style={{ flex: 1, borderRight: 0, overflowY: 'auto', background: 'transparent' }}
       />
 
-      {/* 底部：折叠按钮 + 版本号 */}
-      {/* [调整 2026-09-19] 加 className="sider-footer"：拟物模式下改为凸起块（同上） */}
-      <div
-        className="sider-footer"
-        style={{
-          flexShrink: 0,
-          borderTop: `1px solid ${SIDER.border}`,
-          padding: desktopCollapsed ? '8px 0' : '8px 0 4px',
-          textAlign: 'center',
-        }}
-      >
+      {/* 底部：折叠按钮 + 版本号（内边距由 shell.css 统一控制） */}
+      <div className="app-shell__footer">
         {!isMobile && (
           <Button
             type="text"
@@ -774,14 +762,7 @@ const AppLayout: React.FC<{ children: React.ReactNode }> = ({ children }) => {
           <div
             onClick={() => setShowChangelog(true)} // [改进] 点击版本号查看更新记录
             title="查看版本更新记录"
-            style={{
-              fontSize: 12,
-              color: SIDER.textTertiary,
-              paddingBottom: 8,
-              cursor: 'pointer',
-              userSelect: 'none',
-            }}
-            className="version-link"
+            className="app-shell__version"
           >
             版本 {pkg.version}
           </div>
@@ -799,8 +780,9 @@ const AppLayout: React.FC<{ children: React.ReactNode }> = ({ children }) => {
           collapsed={desktopCollapsed}
           onCollapse={setDesktopCollapsed}
           trigger={null}
-          width={240}
-          collapsedWidth={80}
+          width={224}
+          collapsedWidth={64}
+          className="app-shell__sider"
           style={{
             overflow: 'hidden',
             height: '100vh',
@@ -821,7 +803,7 @@ const AppLayout: React.FC<{ children: React.ReactNode }> = ({ children }) => {
           placement="left"
           open={mobileDrawerOpen}
           onClose={() => setMobileDrawerOpen(false)}
-          width={260}
+          width={240}
           styles={{ body: { padding: 0 } }}
           // [调整 2026-12-09] 移除 closeIcon={null}：原先显式去掉关闭按钮后，
           // 触屏用户只能点遮罩或按 Esc 关闭，缺少可见关闭入口；恢复 antd 默认关闭按钮
@@ -835,30 +817,15 @@ const AppLayout: React.FC<{ children: React.ReactNode }> = ({ children }) => {
       {/* 右侧主区域 */}
       <Layout
         style={{
-          marginLeft: isMobile ? 0 : (desktopCollapsed ? 80 : 240),
+          marginLeft: isMobile ? 0 : (desktopCollapsed ? 64 : 224),
           transition: 'margin-left 0.2s',
         }}
       >
-        {/* 顶部标题栏 */}
-        {/* [改造 2026-09-19] 顶栏底色改引用变量（拟物下与页面底同色），
-            下边框改为极浅同色分界（拟物下进一步弱化，见 neumorphism.css） */}
-        <AntHeader
-          className="app-header"
-          style={{
-            background: SIDER.bg,
-            borderBottom: `1px solid ${SIDER.border}`,
-            padding: '0 16px',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'space-between',
-            height: 56,
-            position: 'sticky',
-            top: 0,
-            zIndex: 99,
-          }}
-        >
-          {/* 左侧：移动端汉堡按钮 + 页面标题 */}
-          <Space align="center" size={12}>
+        {/* 顶部栏：只承载全局动作（通知 / 用户），页面标题在内容区 */}
+        {/* [改造 2026-12-11] 删除拟物覆盖层，高度 56 → 64，由 shell.css 接管视觉 */}
+        <AntHeader className="app-shell__header">
+          {/* 左侧：移动端菜单按钮 + 位置提示（页面标题在内容区，这里只说明"你在哪"） */}
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8, minWidth: 0 }}>
             {isMobile && (
               <Button
                 type="text"
@@ -867,20 +834,23 @@ const AppLayout: React.FC<{ children: React.ReactNode }> = ({ children }) => {
                 aria-label="打开菜单"
               />
             )}
-            <Text strong style={{ fontSize: 16, whiteSpace: 'nowrap' }}>
-              {pageTitle}
-            </Text>
-          </Space>
+            <span className="app-shell__crumb">
+              {activeNavGroup && (
+                <>
+                  <span className="app-shell__crumb-group">{activeNavGroup.title}</span>
+                  <span className="app-shell__crumb-sep">/</span>
+                </>
+              )}
+              <span className="app-shell__crumb-page">{pageTitle}</span>
+            </span>
+          </div>
 
-          {/* 右侧：通知 + 用户信息 + 操作 */}
-          <Space size={8}>
+          {/* 右侧：通知 + 用户菜单（问题反馈 / 明暗 / 退出已收进菜单） */}
+          <div className="app-shell__actions">
             {/* [调整 2026-09-14] 站内信功能关闭时隐藏消息铃铛：避免入口残留与无效的未读数轮询
                 [新增 2026-09-17] 待审核账号（自助注册）同样隐藏：后端仅放行本人资料接口 */}
             {features.isEnabled('messages') && !isPendingReview && <NotificationBell />}
 
-            {/* 用户下拉菜单 */}
-            {/* [新增 2026-12-09] 键盘可达：触发器改为可聚焦（role/tabIndex）并支持
-                Enter / 空格 / ↓ 打开菜单；菜单项由 antd Menu 自身的方向键与回车处理 */}
             <Dropdown
               menu={{ items: userMenuItems }}
               placement="bottomRight"
@@ -888,77 +858,25 @@ const AppLayout: React.FC<{ children: React.ReactNode }> = ({ children }) => {
               open={userMenuOpen}
               onOpenChange={setUserMenuOpen}
             >
-              {/* [改造 2026-09-19] 原用 Tailwind 调色板类 hover:bg-gray-50（深色下失效），
-                  改用变量驱动的 .neu-user-chip：拟物下悬停为浅青凹陷底，深色自动适配 */}
-              <Space
-                align="center"
-                size={8}
-                style={{ cursor: 'pointer', padding: '4px 10px', borderRadius: 'var(--radius-control)' }}
-                className="neu-user-chip"
-                role="button"
-                tabIndex={0}
+              {/* [调整 2026-12-11] 触发器改为原生 Button：键盘（Tab / Enter / ↓）由组件自身处理，
+                  不再手工挂 role="button" + onKeyDown（A11Y-01） */}
+              <Button
+                type="text"
+                className="app-shell__user"
                 aria-haspopup="menu"
                 aria-expanded={userMenuOpen}
                 aria-label={`用户菜单：${user?.name || '当前用户'}`}
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter' || e.key === ' ' || e.key === 'ArrowDown') {
-                    e.preventDefault();
-                    setUserMenuOpen(true);
-                  }
-                }}
               >
                 <Avatar
-                  size={28}
-                  style={{ backgroundColor: 'var(--accent)', flexShrink: 0 }}
+                  size={26}
+                  style={{ backgroundColor: 'var(--accent)', flexShrink: 0, fontSize: 12 }}
                 >
                   {user?.name?.[0] || 'U'}
                 </Avatar>
-                <span className="hidden sm:inline" style={{ fontSize: 14, color: SIDER.textSecondary }}>
-                  {user?.name}
-                </span>
-              </Space>
+                <span className="app-shell__user-name">{user?.name}</span>
+              </Button>
             </Dropdown>
-
-            {/* 角色标签 - 中屏以上显示 */}
-            {/* [调整 2026-10-17] 多角色：展示全部角色（主角色决定徽标配色），
-                避免「员工 + 采购职能」只显示成「普通员工」让人以为权限没生效 */}
-            {user?.role && (
-              <span
-                className="hidden md:inline"
-                style={{
-                  fontSize: 12,
-                  padding: '2px 8px',
-                  borderRadius: 4,
-                  ...getRoleBadgeStyle(user.role),
-                }}
-              >
-                {user.roles?.length
-                  ? user.roles.map((r) => r.display_name || getRoleLabel(r.name)).join(' / ')
-                  : getRoleLabel(user.role)}
-              </span>
-            )}
-
-            {/* 问题反馈 - 中屏以上显示 */}
-            <Button
-              type="link"
-              size="small"
-              className="hidden md:inline"
-              onClick={() => setShowFeedback(true)}
-              style={{ color: SIDER.textSecondary }}
-            >
-              问题反馈
-            </Button>
-
-            {/* 退出 - 始终显示 */}
-            <Button
-              type="link"
-              size="small"
-              danger
-              onClick={handleLogout}
-            >
-              退出
-            </Button>
-          </Space>
+          </div>
         </AntHeader>
 
         {/* 内容区域 */}
@@ -970,15 +888,13 @@ const AppLayout: React.FC<{ children: React.ReactNode }> = ({ children }) => {
           —— 不会收缩到内容宽度以下。表格的 scroll={{ x: 1400 }} 会把它撑到 1400px，
           导致**整页**出现横向滚动条（而非表格内部滚动）。min-width: 0 解除该限制，
           让 Content 收缩到可用宽度，超宽内容交由表格自身滚动。
-          padding 由内联改为 .app-content 类，以便窄屏通过媒体查询收紧。
+          padding 由内联改为样式类，以便窄屏通过媒体查询收紧。
+          [调整 2026-12-11] 顶栏 56 → 64，min-height 同步；视觉全部交给 shell.css。
         */}
         <Content
-          className="app-content"
+          className="app-content app-shell__content"
           style={{
-            minHeight: 'calc(100vh - 56px)',
-            display: 'flex',
-            flexDirection: 'column',
-            minWidth: 0,
+            minHeight: 'calc(100vh - 64px)',
           }}
         >
           <LayoutContext.Provider value={{ sidebarCollapsed: isMobile ? true : desktopCollapsed }}>
@@ -986,20 +902,9 @@ const AppLayout: React.FC<{ children: React.ReactNode }> = ({ children }) => {
           </LayoutContext.Provider>
 
           {/* [新增 2026-09-12] 页脚宣传标语：marginTop:auto 吸收多余空间实现贴底。
-              未配置或管理员主动清空时整块不渲染；配色沿用侧边栏「版本 x.x.x」的弱化色 */}
+              未配置或管理员主动清空时整块不渲染 */}
           {branding.slogan && (
-            <div
-              style={{
-                marginTop: 'auto',
-                paddingTop: token.paddingLG,
-                textAlign: 'center',
-                fontSize: token.fontSizeSM,
-                color: SIDER.textTertiary,
-                flexShrink: 0,
-              }}
-            >
-              {branding.slogan}
-            </div>
+            <div className="app-shell__slogan">{branding.slogan}</div>
           )}
         </Content>
       </Layout>
@@ -1085,21 +990,8 @@ const AppLayout: React.FC<{ children: React.ReactNode }> = ({ children }) => {
 };
 
 /**
- * [改进] 将 Tailwind 角色色值映射为内联样式，避免依赖 Tailwind JIT 类名
- *
- * [改造 2026-09-19] 保留「超管红 / 科室管理员橙 / 员工灰」的角色语义色相不变，
- * 但底与字改引用变量：原先的浅底（#FEE2E2 / #FEF3E7 / #F3F4F6）在深色页面上
- * 会形成刺眼的亮块，且深色下亮底 + 深字的对比度不足。改为语义色变量后，
- * 浅色下观感与改造前近似，深色下自动切换为半透明彩底 + 提亮字色。
+ * [删除 2026-12-11] getRoleBadgeStyle：顶栏不再单独渲染角色徽标，
+ * 角色信息改为在用户菜单内以一行弱化文字展示，故本函数失去调用点。
  */
-function getRoleBadgeStyle(role: string): React.CSSProperties {
-  const colorMap: Record<string, { bg: string; color: string }> = {
-    admin_manager: { bg: 'var(--danger-soft)', color: 'var(--danger)' },
-    dept_manager:  { bg: 'var(--warn-soft)', color: 'var(--warn)' },
-    employee:      { bg: 'var(--line-softer)', color: 'var(--text-2)' },
-  };
-  const style = colorMap[role] || { bg: 'var(--line-softer)', color: 'var(--text-2)' };
-  return { backgroundColor: style.bg, color: style.color };
-}
 
 export default AppLayout;

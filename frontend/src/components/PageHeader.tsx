@@ -49,7 +49,7 @@ const PageHeader: React.FC<PageHeaderProps> = ({ title, onBack, extra }) => {
             返回
           </Button>
         )}
-        <Title level={4} style={{ margin: 0 }}>{title}</Title>
+        <Title level={4} style={{ margin: 0, fontSize: 20, lineHeight: 1.4 }}>{title}</Title>
       </Space>
       {extra && <Space>{extra}</Space>}
     </Flex>

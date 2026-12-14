@@ -9,11 +9,11 @@
  */
 import React, { useCallback, useEffect, useState } from 'react';
 import {
-  Alert, App, Button, Card, Col, Empty, Progress, Row, Space, Table, Tag, Tooltip, Typography, theme,
+  Alert, App, Button, Space, Table, Tag, Tooltip, Typography, theme,
 } from 'antd';
 import type { ColumnsType } from 'antd/es/table';
 import {
-  DatabaseOutlined, HddOutlined, PlayCircleOutlined, ReloadOutlined, ThunderboltOutlined,
+  PlayCircleOutlined, ReloadOutlined,
 } from '@ant-design/icons';
 import { useAuth } from '../../../contexts/AuthContext';
 import { getAutoOpsJobs, getOpsHealth, runAutoOpsJob } from '../../../api/ops';
@@ -25,7 +25,20 @@ import { fmtDuration, fmtGiven, fmtUtcToBeijing } from '../../../utils/opsTime';
 const { Text, Paragraph } = Typography;
 const { useToken } = theme;
 
-const LEVEL_COLORS: Record<string, string> = { normal: 'green', warning: 'orange', critical: 'red' };
+// [调整 2026-12-11] 健康等级标记：仅预警/严重上色，正常保持中性（替代原彩色 Tag）
+const LevelFlag: React.FC<{ level?: string; label?: string }> = ({ level, label }) => {
+  if (!label) return null;
+  if (level === 'critical') return <span className="queue__flag">{label}</span>;
+  if (level === 'warning') return <span className="queue__flag--warn">{label}</span>;
+  return <Text type="secondary">{label}</Text>;
+};
+
+// [调整 2026-12-11] 概览主数字：0 值弱化为次级文字（与工作台指标条同口径）
+const overviewValue = (v: number | string | undefined) => (
+  <span className={(v === 0 || v === '0') ? 'overview__value overview__value--zero' : 'overview__value'}>
+    {v ?? '—'}
+  </span>
+);
 
 const OpsOverviewTab: React.FC = () => {
   const { user } = useAuth();
@@ -103,7 +116,8 @@ const OpsOverviewTab: React.FC = () => {
             {!row.enabled && <Tag>已停用</Tag>}
             {row.enabled && !row.scheduled && (
               <Tooltip title="本次启动未注册到调度器（可能注册失败），该任务不会自动执行，请检查启动日志">
-                <Tag color="red">未注册</Tag>
+                {/* [调整 2026-12-11] 彩色 Tag → 文字警示（仅问题状态上色） */}
+                <span className="queue__flag">未注册</span>
               </Tooltip>
             )}
           </Space>
@@ -118,10 +132,11 @@ const OpsOverviewTab: React.FC = () => {
       render: (value: string, row) => (
         <Space direction="vertical" size={2}>
           <Space size={4} wrap>
-            <Tag color="blue">{value}</Tag>
+            {/* [调整 2026-12-11] 执行计划/自定义标记去色：分类不占状态色 */}
+            <Tag>{value}</Tag>
             {row.is_customized && (
               <Tooltip title={`默认：${row.default_schedule_text}`}>
-                <Tag color="purple">已自定义</Tag>
+                <Tag>已自定义</Tag>
               </Tooltip>
             )}
           </Space>
@@ -140,9 +155,8 @@ const OpsOverviewTab: React.FC = () => {
           <Space direction="vertical" size={2}>
             <Space size={6} wrap>
               <Text>{fmtUtcToBeijing(row.last_run_at)}</Text>
-              <Tag color={row.last_success ? 'green' : 'red'}>
-                {row.last_success ? '成功' : '失败'}
-              </Tag>
+              {/* [调整 2026-12-11] 执行结果去色块：成功中性、失败红字 */}
+              {row.last_success ? <Tag>成功</Tag> : <span className="queue__flag">失败</span>}
               <Text type="secondary" style={{ fontSize: 12 }}>
                 耗时 {fmtDuration(row.last_duration_ms)}
               </Text>
@@ -189,8 +203,6 @@ const OpsOverviewTab: React.FC = () => {
   );
 
   const diskUsed = health ? Math.min(100, Math.max(0, health.disk_used_pct)) : 0;
-  const diskColor = health?.disk_level === 'critical'
-    ? '#cf1322' : health?.disk_level === 'warning' ? '#d46b08' : '#389e0d';
 
   return (
     <>
@@ -213,83 +225,74 @@ const OpsOverviewTab: React.FC = () => {
         )}
       />
 
-      <Space style={{ marginBottom: token.marginMD }}>
-        <Button icon={<ReloadOutlined />} onClick={load} loading={loading}>刷新</Button>
-      </Space>
-
-      <Row gutter={[token.marginMD, token.marginMD]} style={{ marginBottom: token.marginMD }}>
-        <Col xs={24} sm={12} lg={6}>
-          <Card size="small">
-            <Space direction="vertical" size={2} style={{ width: '100%' }}>
-              <Text type="secondary"><DatabaseOutlined /> 数据库大小</Text>
-              <Space size={6}>
-                <Text strong style={{ fontSize: 20 }}>{health?.db_size_mb ?? '—'}</Text>
-                <Text type="secondary">MB</Text>
-                {health && <Tag color={LEVEL_COLORS[health.db_level]}>{health.db_level_label}</Tag>}
-              </Space>
-              <Text type="secondary" style={{ fontSize: 12 }}>超过 500MB 预警、1000MB 严重</Text>
-            </Space>
-          </Card>
-        </Col>
-        <Col xs={24} sm={12} lg={6}>
-          <Card size="small">
-            <Space direction="vertical" size={2} style={{ width: '100%' }}>
-              <Text type="secondary"><ThunderboltOutlined /> WAL 文件</Text>
-              <Space size={6}>
-                <Text strong style={{ fontSize: 20 }}>{health?.wal_size_mb ?? '—'}</Text>
-                <Text type="secondary">MB</Text>
-              </Space>
-              <Text type="secondary" style={{ fontSize: 12 }}>
-                超过 {health?.wal_threshold_mb ?? 50}MB 会自动合并回收
-              </Text>
-            </Space>
-          </Card>
-        </Col>
-        <Col xs={24} sm={12} lg={6}>
-          <Card size="small">
-            <Space direction="vertical" size={2} style={{ width: '100%' }}>
-              <Text type="secondary"><HddOutlined /> 磁盘可用</Text>
-              <Space size={6}>
-                <Text strong style={{ fontSize: 20 }}>{health?.disk_free_gb ?? '—'}</Text>
-                <Text type="secondary">GB / {health?.disk_total_gb ?? '—'} GB</Text>
-              </Space>
-              <Progress percent={diskUsed} size="small" strokeColor={diskColor}
-                format={(p) => `已用 ${p}%`} />
-            </Space>
-          </Card>
-        </Col>
-        <Col xs={24} sm={12} lg={6}>
-          <Card size="small">
-            <Space direction="vertical" size={2} style={{ width: '100%' }}>
-              <Text type="secondary">💾 数据库备份</Text>
-              <Space size={6}>
-                <Text strong style={{ fontSize: 20 }}>{health?.backup_count ?? '—'}</Text>
-                <Text type="secondary">份（保留 {health?.backup_retention_days ?? '—'} 天）</Text>
-              </Space>
-              <Text type="secondary" style={{ fontSize: 12 }}>
-                最近：{fmtGiven(health?.last_backup_at)}
-              </Text>
-            </Space>
-          </Card>
-        </Col>
-      </Row>
+      {/* [调整 2026-12-11] 四个指标小卡 → 一块「运行状态」面板 + 概览指标条（与工作台指标条同节奏） */}
+      <section className="panel">
+        <div className="panel__head">
+          <span className="panel__title">运行状态</span>
+          <div className="panel__actions">
+            <Button icon={<ReloadOutlined />} onClick={load} loading={loading}>刷新</Button>
+          </div>
+        </div>
+        <div className="panel__body">
+          <div className="overview">
+            <div className="overview__group">
+              <div className="overview__item">
+                <span className="overview__label">数据库大小（MB）</span>
+                {overviewValue(health?.db_size_mb)}
+                <p className="overview__hint">
+                  {health && <LevelFlag level={health.db_level} label={health.db_level_label} />}{' '}
+                  超过 500MB 预警、1000MB 严重
+                </p>
+              </div>
+              <div className="overview__item">
+                <span className="overview__label">WAL 文件（MB）</span>
+                {overviewValue(health?.wal_size_mb)}
+                <p className="overview__hint">超过 {health?.wal_threshold_mb ?? 50}MB 会自动合并回收</p>
+              </div>
+              <div className="overview__item">
+                <span className="overview__label">磁盘可用（GB）</span>
+                {overviewValue(health?.disk_free_gb)}
+                <p className="overview__hint">
+                  共 {health?.disk_total_gb ?? '—'} GB · 已用 {diskUsed}%
+                  {health && <> · <LevelFlag level={health.disk_level} label={health.disk_level_label} /></>}
+                </p>
+              </div>
+              <div className="overview__item">
+                <span className="overview__label">数据库备份（份）</span>
+                {overviewValue(health?.backup_count)}
+                <p className="overview__hint">
+                  保留 {health?.backup_retention_days ?? '—'} 天 · 最近：{fmtGiven(health?.last_backup_at)}
+                </p>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
 
       {grouped.length === 0 && !loading && (
-        <Card><Empty description="暂无可展示的运维任务" /></Card>
+        <section className="panel">
+          <div className="panel__empty panel__empty--compact">暂无可展示的运维任务</div>
+        </section>
       )}
 
       <Space direction="vertical" size={token.marginMD} style={{ width: '100%' }}>
+        {/* [调整 2026-12-11] 分类小卡 → panel：栏头=分类+项数，表格贴边 */}
         {grouped.map(([categoryLabel, list]) => (
-          <Card key={categoryLabel} size="small" title={`${categoryLabel}（${list.length} 项）`}>
-            <Table<AutoOpsJob>
-              rowKey="id"
-              size="small"
-              columns={columns}
-              dataSource={list}
-              loading={loading}
-              pagination={false}
-            />
-          </Card>
+          <section className="panel" key={categoryLabel}>
+            <div className="panel__head">
+              <span className="panel__title">{categoryLabel}（{list.length} 项）</span>
+            </div>
+            <div className="panel__body panel__body--flush">
+              <Table<AutoOpsJob>
+                rowKey="id"
+                size="small"
+                columns={columns}
+                dataSource={list}
+                loading={loading}
+                pagination={false}
+              />
+            </div>
+          </section>
         ))}
       </Space>
 

@@ -11,7 +11,7 @@
  */
 import React, { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { App, Button, Card, Input, Modal, Segmented, Space, Table, Tag, Typography, theme } from 'antd';
+import { App, Button, Input, Modal, Segmented, Space, Table, Tag, Typography, theme } from 'antd';
 import type { ColumnsType } from 'antd/es/table';
 import { CheckOutlined, CloseOutlined } from '@ant-design/icons';
 
@@ -190,8 +190,8 @@ const RegulationReview: React.FC = () => {
   ];
 
   return (
-    <Card>
-      <div style={{ marginBottom: token.marginMD }}>
+    <div>
+      <div className="filters">
         <Segmented
           value={status}
           onChange={(v) => { setStatus(String(v)); setPage(1); }}
@@ -206,21 +206,25 @@ const RegulationReview: React.FC = () => {
         </Text>
       </div>
 
-      <Table<Regulation>
-        rowKey="id"
-        size="middle"
-        columns={columns}
-        dataSource={items}
-        loading={loading}
-        tableLayout="fixed"
-        pagination={{
-          current: page,
-          pageSize: PAGE_SIZE,
-          total,
-          showSizeChanger: false,
-          onChange: (p) => setPage(p),
-        }}
-      />
+      <section className="panel">
+        <div className="panel__body panel__body--flush">
+          <Table<Regulation>
+            rowKey="id"
+            size="middle"
+            columns={columns}
+            dataSource={items}
+            loading={loading}
+            tableLayout="fixed"
+            pagination={{
+              current: page,
+              pageSize: PAGE_SIZE,
+              total,
+              showSizeChanger: false,
+              onChange: (p) => setPage(p),
+            }}
+          />
+        </div>
+      </section>
 
       <Modal
         open={!!rejecting}
@@ -245,7 +249,7 @@ const RegulationReview: React.FC = () => {
           rows={3}
         />
       </Modal>
-    </Card>
+    </div>
   );
 };
 

@@ -284,7 +284,7 @@ export function useSignageRepairActions(options?: UseSignageRepairActionsOptions
                 src={repairPhotoPreview}
                 alt="维修完成照片预览"
                 /* [改造 2026-09-19] 预览底改引用变量：图片衬底在深色下不再刺眼 */
-                style={{ width: '100%', maxHeight: 260, objectFit: 'contain', borderRadius: 'var(--radius-control)', background: 'var(--neu-bg)' }}
+                style={{ width: '100%', maxHeight: 260, objectFit: 'contain', borderRadius: 'var(--radius-control)', background: 'var(--bg-surface)' }}
                 wrapperStyle={{ width: '100%' }}
               />
               <Space>

@@ -5,7 +5,7 @@ import React, { useState, useEffect } from 'react';
 // [修复 2026-09-17] 移除静态 message：改用 App.useApp() 实例（静态方法无法消费动态主题）
 import { App, Button, Spin, Empty, Tag, Modal, Descriptions, Typography, Divider, List, Tooltip, Upload, Radio, Input, Space } from 'antd';
 import type { UploadFile } from 'antd';
-import { DownloadOutlined, EyeOutlined, FileOutlined, HistoryOutlined, ClockCircleOutlined, FileSearchOutlined, ToolOutlined, SyncOutlined, CopyOutlined, AlertOutlined, CheckCircleOutlined, PlusOutlined } from '@ant-design/icons';
+import { DownloadOutlined, EyeOutlined, FileOutlined, HistoryOutlined, ClockCircleOutlined, FileSearchOutlined, ToolOutlined, SyncOutlined, CopyOutlined, AlertOutlined, CheckCircleOutlined, PlusOutlined, CameraOutlined } from '@ant-design/icons';
 import { useNavigate, useParams } from 'react-router-dom';
 import { getSignage, getSignagePhotos, getSignageHistory, getSignageInspections, getSignageRepairs, createSignageInspection, uploadInspectionPhoto } from '../../api/signage';
 import type { Signage, SignagePhoto, SignageHistory, SignageInspectionRecord, SignageRepairRecord, InspectionDepartmentWarning } from '../../api/signage';
@@ -19,6 +19,8 @@ import { signageFieldLabel, formatSignageFieldValue } from '../../constants/sign
 import { useAuth } from '../../contexts/AuthContext';
 import { getOriginalUrl } from '../../utils/imageUtils';
 import { formatDateTimeStandard } from '../../utils/time';
+// [新增 2026-12-11] 巡检提交人按「姓名（工号）」展示
+import { formatPersonLabel } from '../../utils/person';
 // [新增 2026-09-14] 剪贴板复制（兼容院内网 http 访问环境）
 import { copyText } from '../../utils/clipboard';
 import { QRCodeCanvas } from 'qrcode.react';
@@ -51,12 +53,12 @@ const globalStyles = `
   
   /* ===== 顶栏 ===== */
   .topbar { display: flex; flex-wrap: wrap; align-items: center; gap: 14px; margin-bottom: 22px; }
-  .back { display: inline-flex; align-items: center; gap: 7px; font-size: 13.5px; color: var(--text-2); padding: 8px 13px; border: 1px solid var(--line-soft); background: var(--neu-bg); border-radius: 10px; transition: all 0.15s; cursor: pointer; }
+  .back { display: inline-flex; align-items: center; gap: 7px; font-size: 13.5px; color: var(--text-2); padding: 8px 13px; border: 1px solid var(--line-soft); background: var(--bg-surface); border-radius: 10px; transition: all 0.15s; cursor: pointer; }
   .back:hover { color: var(--accent); border-color: var(--accent); }
   .title-block { flex: 1 1 220px; min-width: 0; }
   .title-block h1 { font-size: 22px; font-weight: 700; letter-spacing: 0.3px; }
   .title-sub { display: flex; align-items: center; gap: 9px; flex-wrap: wrap; margin-top: 7px; font-size: 13px; color: var(--text-2); }
-  .tag { display: inline-flex; align-items: center; padding: 2px 10px; background: var(--neu-bg); border: 1px solid var(--line-soft); border-radius: 20px; font-size: 12.5px; font-weight: 500; color: var(--text-1); }
+  .tag { display: inline-flex; align-items: center; padding: 2px 10px; background: var(--bg-surface); border: 1px solid var(--line-soft); border-radius: 20px; font-size: 12.5px; font-weight: 500; color: var(--text-1); }
   .status-ok { display: inline-flex; align-items: center; gap: 6px; padding: 3px 11px; background: var(--ok-soft); color: #1F7A4B; border-radius: 20px; font-size: 12.5px; font-weight: 600; }
   .status-ok i { width: 7px; height: 7px; border-radius: 50%; background: var(--ok); display: inline-block; }
   .status-damaged { display: inline-flex; align-items: center; gap: 6px; padding: 3px 11px; background: #FEF9C3; color: #A16207; border-radius: 20px; font-size: 12.5px; font-weight: 600; }
@@ -81,7 +83,7 @@ const globalStyles = `
   .photo-badge::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: var(--ok); box-shadow: 0 0 0 3px rgba(47, 158, 100, 0.28); }
   .zoom-btn { position: absolute; right: 14px; bottom: 14px; display: inline-flex; align-items: center; gap: 6px; padding: 8px 13px; background: rgba(15, 20, 25, 0.58); color: #fff; border: none; border-radius: 9px; font-size: 12.5px; font-weight: 500; cursor: pointer; transition: background 0.15s; }
   .zoom-btn:hover { background: rgba(15, 20, 25, 0.8); }
-  .photo-caption { display: flex; align-items: flex-start; gap: 12px; padding: 14px 16px; background: var(--neu-bg); border: 1px solid var(--line-soft); border-radius: var(--radius-control); }
+  .photo-caption { display: flex; align-items: flex-start; gap: 12px; padding: 14px 16px; background: var(--bg-surface); border: 1px solid var(--line-soft); border-radius: var(--radius-control); }
   .photo-caption .pin { flex: none; width: 36px; height: 36px; border-radius: 10px; background: var(--accent-soft); display: flex; align-items: center; justify-content: center; color: var(--accent); }
   /* [修复 2026-09-07] 重构为标题 + 两行列标签，保证地理位置、标识信息、安装时间、有效期、巡检时间对齐美观 */
   .caption-body { flex: 1; min-width: 0; }
@@ -93,7 +95,7 @@ const globalStyles = `
   .caption-value { color: var(--text-1); font-size: 12.5px; font-weight: 500; white-space: nowrap; }
   /* [修复 2026-09-04] 大图下方分栏：位置说明 + 标识二维码 */
   .panel-split { display: grid; grid-template-columns: 1fr auto; gap: 12px; align-items: stretch; }
-  .qr-card { display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 12px 14px; background: var(--neu-bg); border: 1px solid var(--line-soft); border-radius: var(--radius-control); min-width: 152px; }
+  .qr-card { display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 12px 14px; background: var(--bg-surface); border: 1px solid var(--line-soft); border-radius: var(--radius-control); min-width: 152px; }
   .qr-card .qr-title { font-size: 12.5px; font-weight: 700; color: var(--text-2); align-self: flex-start; display: flex; align-items: center; gap: 5px; }
   .qr-card .qr-canvas { border-radius: 6px; }
   .qr-download { display: inline-flex; align-items: center; justify-content: center; gap: 5px; width: 100%; padding: 7px 10px; margin-top: 2px; background: var(--accent); color: #fff; border: none; border-radius: 8px; font-size: 12.5px; font-weight: 600; cursor: pointer; transition: background 0.15s; }
@@ -102,7 +104,7 @@ const globalStyles = `
   
   /* ===== 信息面板 ===== */
   .info-panel { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
-  .card { background: var(--neu-bg); border: 1px solid var(--line-soft); border-radius: var(--radius-control); padding: 16px 18px; }
+  .card { background: var(--bg-surface); border: 1px solid var(--line-soft); border-radius: var(--radius-control); padding: 16px 18px; }
   .card-head { display: flex; align-items: center; gap: 8px; font-size: 14px; font-weight: 700; margin-bottom: 13px; }
   .card-head::before { content: ""; width: 4px; height: 14px; border-radius: 2px; background: var(--accent); }
   .kv { display: grid; grid-template-columns: auto 1fr; gap: 10px 14px; font-size: 13.5px; }
@@ -117,7 +119,7 @@ const globalStyles = `
   
   /* ===== 附件 ===== */
   .attach-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
-  .attach-item { display: flex; align-items: center; gap: 12px; padding: 12px; border: 1px solid var(--line-soft); border-radius: 11px; background: var(--neu-bg); min-width: 0; }
+  .attach-item { display: flex; align-items: center; gap: 12px; padding: 12px; border: 1px solid var(--line-soft); border-radius: 11px; background: var(--bg-surface); min-width: 0; }
   .file-badge { flex: none; width: 44px; height: 44px; border-radius: 10px; background: var(--accent-soft); color: var(--accent); display: flex; align-items: center; justify-content: center; font-size: 11px; font-weight: 800; letter-spacing: 0.5px; }
   .thumb { flex: none; width: 44px; height: 44px; border-radius: 10px; object-fit: cover; background: var(--line-softer); cursor: zoom-in; }
   .attach-info { flex: 1 1 0; min-width: 0; }
@@ -138,7 +140,7 @@ const globalStyles = `
   .lightbox-body { position: relative; max-width: min(92vw, 1000px); max-height: 88vh; text-align: center; }
   .lightbox-body img { max-width: 100%; max-height: 80vh; border-radius: 10px; box-shadow: 0 20px 60px rgba(0, 0, 0, 0.5); display: block; margin: 0 auto; }
   .lightbox-cap { color: #D7DFE7; font-size: 13px; margin-top: 12px; }
-  .lightbox-close { position: absolute; right: -12px; top: -12px; width: 40px; height: 40px; border-radius: 50%; background: var(--neu-bg); border: none; cursor: pointer; display: flex; align-items: center; justify-content: center; box-shadow: 0 4px 14px rgba(0, 0, 0, 0.3); }
+  .lightbox-close { position: absolute; right: -12px; top: -12px; width: 40px; height: 40px; border-radius: 50%; background: var(--bg-surface); border: none; cursor: pointer; display: flex; align-items: center; justify-content: center; box-shadow: 0 4px 14px rgba(0, 0, 0, 0.3); }
   .lightbox-close svg { width: 18px; height: 18px; stroke: var(--text-1); }
   
   /* [改造 2026-09-19] 此处原有针对 .ant-modal-content / .ant-modal-header /
@@ -176,7 +178,7 @@ const ghostBtnStyle: React.CSSProperties = {
   alignItems: 'center',
   gap: '7px',
   padding: '9px 18px',
-  background: 'var(--neu-bg)',
+  background: 'var(--bg-surface)',
   color: 'var(--text-1)',
   border: '1px solid var(--line-soft)',
   borderRadius: '10px',
@@ -1134,7 +1136,8 @@ const SignageDetail: React.FC = () => {
               </div>
             ) : (
               <div style={{ textAlign: 'center', padding: '40px 0', color: 'var(--text-3)' }}>
-                <div style={{ fontSize: 48, marginBottom: 16 }}>📷</div>
+                {/* [调整 2026-12-11] 48px emoji 占位改为统一的线性图标 */}
+                <CameraOutlined style={{ fontSize: 32, color: 'var(--text-3)', marginBottom: 12 }} />
                 <div>此版本无快照数据</div>
               </div>
             )}
@@ -1216,7 +1219,7 @@ const SignageDetail: React.FC = () => {
                           {/* [修复 2026-09-08] UTC 时间按本地时区转换显示 */}
                           <div>巡检时间：{formatDateTimeStandard(item.created_at)}</div>
                           <div>
-                            提交人：{item.inspector || '未知'}
+                            提交人：{formatPersonLabel(item.inspector_name, item.inspector, '未知')}
                             {item.notes ? ` · 备注：${item.notes}` : ''}
                           </div>
                         </div>
@@ -1270,7 +1273,7 @@ const SignageDetail: React.FC = () => {
                 fontSize: 12,
               };
               return (
-                <div style={{ border: '1px solid var(--line-soft)', borderRadius: 10, padding: 14, marginBottom: 12, background: 'var(--neu-bg)' }}>
+                <div style={{ border: '1px solid var(--line-soft)', borderRadius: 10, padding: 14, marginBottom: 12, background: 'var(--bg-surface)' }}>
                   <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'center', marginBottom: 8 }}>
                     <Tag color={done ? 'green' : 'processing'} style={{ margin: 0 }}>
                       {done ? '已完成维修' : '维修处理中'}
@@ -1355,7 +1358,7 @@ const SignageDetail: React.FC = () => {
               </Tag>
             </Descriptions.Item>
             <Descriptions.Item label="提交人">
-              {inspectionDetail.inspector || '-'}
+              {formatPersonLabel(inspectionDetail.inspector_name, inspectionDetail.inspector)}
             </Descriptions.Item>
             <Descriptions.Item label="备注">
               {inspectionDetail.notes || '-'}

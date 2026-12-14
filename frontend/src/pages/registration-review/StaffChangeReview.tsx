@@ -13,7 +13,7 @@
  *   且任何人都不能审核自己提交的变更（禁止自审）。
  */
 import React, { useEffect, useState } from 'react';
-import { App, Alert, Button, Card, Input, Modal, Segmented, Space, Table, Tag, Tooltip, Typography, theme } from 'antd';
+import { App, Alert, Button, Input, Modal, Segmented, Space, Table, Tag, Tooltip, Typography, theme } from 'antd';
 import type { ColumnsType } from 'antd/es/table';
 import { CheckOutlined, CloseOutlined, WarningOutlined } from '@ant-design/icons';
 import {
@@ -303,8 +303,8 @@ const StaffChangeReview: React.FC<{ focusId?: number }> = ({ focusId }) => {
   ];
 
   return (
-    <Card>
-      <div style={{ marginBottom: token.marginMD }}>
+    <div>
+      <div className="filters">
         <Segmented
           value={status}
           onChange={(v) => { setStatus(String(v)); setPage(1); }}
@@ -317,24 +317,28 @@ const StaffChangeReview: React.FC<{ focusId?: number }> = ({ focusId }) => {
         />
       </div>
 
-      <Table<StaffChangeItem>
-        rowKey="id"
-        size="middle"
-        columns={columns}
-        dataSource={items}
-        loading={loading}
-        // [调整 2026-10-20] 改为固定列宽布局：列宽合计（930px）小于容器可用宽度，
-        // 不再使用 max-content（它会按最长文本撑宽，导致窄屏出现横向滚动条）。
-        tableLayout="fixed"
-        rowClassName={(r) => (focusId && r.id === focusId ? 'ant-table-row-selected' : '')}
-        pagination={{
-          current: page,
-          pageSize: PAGE_SIZE,
-          total,
-          showSizeChanger: false,
-          onChange: (p) => setPage(p),
-        }}
-      />
+      <section className="panel">
+        <div className="panel__body panel__body--flush">
+          <Table<StaffChangeItem>
+            rowKey="id"
+            size="middle"
+            columns={columns}
+            dataSource={items}
+            loading={loading}
+            // [调整 2026-10-20] 改为固定列宽布局：列宽合计（930px）小于容器可用宽度，
+            // 不再使用 max-content（它会按最长文本撑宽，导致窄屏出现横向滚动条）。
+            tableLayout="fixed"
+            rowClassName={(r) => (focusId && r.id === focusId ? 'ant-table-row-selected' : '')}
+            pagination={{
+              current: page,
+              pageSize: PAGE_SIZE,
+              total,
+              showSizeChanger: false,
+              onChange: (p) => setPage(p),
+            }}
+          />
+        </div>
+      </section>
 
       <Modal
         open={!!rejecting}
@@ -370,7 +374,7 @@ const StaffChangeReview: React.FC<{ focusId?: number }> = ({ focusId }) => {
           rows={3}
         />
       </Modal>
-    </Card>
+    </div>
   );
 };
 

@@ -44,7 +44,7 @@ const ColorField: React.FC<{ value?: string; onChange?: (v?: string) => void; id
           style={{
             /* [改造 2026-09-19] 选中环与间隔环改引用变量（色板本身为业务色，保持不变） */
             width: 24, height: 24, borderRadius: '50%', background: c,
-            border: value === c ? '3px solid var(--accent)' : '2px solid var(--neu-bg)',
+            border: value === c ? '3px solid var(--accent)' : '2px solid var(--bg-surface)',
             boxShadow: '0 0 0 1px var(--line-soft)', cursor: 'pointer', padding: 0,
           }}
         />
@@ -55,7 +55,7 @@ const ColorField: React.FC<{ value?: string; onChange?: (v?: string) => void; id
       addonBefore={
         <span style={{
           display: 'inline-block', width: 16, height: 16, borderRadius: 4,
-          background: isHexColor(value) ? value : 'var(--neu-bg)', border: '1px solid var(--line-soft)',
+          background: isHexColor(value) ? value : 'var(--bg-surface)', border: '1px solid var(--line-soft)',
         }} />
       }
       placeholder="#RRGGBB"

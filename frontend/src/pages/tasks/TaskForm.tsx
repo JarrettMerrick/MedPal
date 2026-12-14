@@ -15,8 +15,8 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import {
-  App, Button, Card, Checkbox, Col, DatePicker, Flex, Form, Image, Input, Modal, Popconfirm,
-  Radio, Row, Select, Space, Typography, Upload,
+  App, Button, Checkbox, Col, DatePicker, Flex, Form, Image, Input, Modal, Popconfirm,
+  Radio, Row, Select, Space, Spin, Typography, Upload,
 } from 'antd';
 import type { UploadFile } from 'antd';
 import { DeleteOutlined, StopOutlined, UploadOutlined } from '@ant-design/icons';
@@ -307,7 +307,10 @@ const TaskForm: React.FC = () => {
         title={isEdit ? '编辑需求' : '新增需求'}
         onBack={() => navigate(-1)}
       />
-      <Card loading={loading}>
+      {/* [调整 2026-12-11] Card → panel：表单区改用设计系统面板；加载态改由 Spin 承担 */}
+      <Spin spinning={loading}>
+        <section className="panel">
+          <div className="panel__body">
         <Form<FormValues>
           form={form}
           layout="vertical"
@@ -563,7 +566,9 @@ const TaskForm: React.FC = () => {
             onVisibleChange: (visible) => { if (!visible) closePreview(); },
           }}
         />
-      </Card>
+          </div>
+        </section>
+      </Spin>
     </PageContainer>
   );
 };

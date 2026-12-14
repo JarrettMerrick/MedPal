@@ -20,7 +20,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import {
-  Alert, App, Button, Card, Col, Drawer, Empty, Form, Input, List, Pagination,
+  Alert, App, Button, Col, Drawer, Empty, Form, Input, List, Pagination,
   Radio, Row, Select, Space, Table, Tabs, Tag, Tooltip, Typography, theme,
 } from 'antd';
 import {
@@ -28,6 +28,7 @@ import {
   StarFilled, StarOutlined, PushpinOutlined, EyeOutlined,
 } from '@ant-design/icons';
 import PageContainer from '../../components/PageContainer';
+import PersonName from '../../components/PersonName';
 import PageHeader from '../../components/PageHeader';
 import RichTextEditor from '../../components/RichTextEditor';
 // [新增 2026-10-20] 正文实体链接渲染（科室/员工/工号/标识编号/制度自动变可点击）
@@ -367,8 +368,13 @@ const Messages: React.FC = () => {
       render: (t: string) => <Tag color={TYPE_META[t]?.color}>{TYPE_META[t]?.label || t}</Tag>,
     },
     {
-      title: '发送人', dataIndex: 'sender_name', width: 110,
-      render: (n: string | null, row: MessageItem) => n || (row.msg_type === 'system' ? <Text type="secondary">系统</Text> : row.sender_id || '—'),
+      title: '发送人', dataIndex: 'sender_name', width: 150,
+      // [调整 2026-12-11] 统一「姓名（工号）」，点击打开人员简介；系统消息仍显示「系统」
+      render: (n: string | null, row: MessageItem) => (
+        row.msg_type === 'system' && !row.sender_id
+          ? <Text type="secondary">系统</Text>
+          : <PersonName name={n} employeeId={row.sender_id} />
+      ),
     },
     {
       title: '时间', dataIndex: 'created_at', width: 160,
@@ -441,7 +447,11 @@ const Messages: React.FC = () => {
     <Row gutter={[token.marginMD, token.marginMD]}>
       {/* 左侧：分类（[调整 2026-10-20] 标签分组已下线，仅保留收件箱分类） */}
       <Col xs={24} md={6}>
-        <Card size="small" title="分类">
+        <section className="panel">
+          <div className="panel__head">
+            <span className="panel__title">分类</span>
+          </div>
+          <div className="panel__body">
           <List
             size="small"
             dataSource={boxOptions}
@@ -461,12 +471,14 @@ const Messages: React.FC = () => {
               );
             }}
           />
-        </Card>
+          </div>
+        </section>
       </Col>
 
       {/* 右侧：列表 */}
       <Col xs={24} md={18}>
-        <Card size="small">
+        <section className="panel">
+          <div className="panel__body">
           <Space wrap style={{ marginBottom: token.marginSM }}>
             <Input.Search
               value={searchInput}
@@ -520,13 +532,15 @@ const Messages: React.FC = () => {
               />
             </Row>
           )}
-        </Card>
+          </div>
+        </section>
       </Col>
     </Row>
   );
 
   const sentTab = (
-    <Card size="small">
+    <section className="panel">
+      <div className="panel__body">
       <Space style={{ marginBottom: token.marginSM }}>
         <Button icon={<ReloadOutlined />} onClick={() => loadSent()}>刷新</Button>
         {(canSend || canBroadcast) && (
@@ -547,11 +561,13 @@ const Messages: React.FC = () => {
           />
         </Row>
       )}
-    </Card>
+      </div>
+    </section>
   );
 
   const composeTab = (
-    <Card size="small">
+    <section className="panel">
+      <div className="panel__body">
       <Form layout="vertical" style={{ maxWidth: 860 }}>
         <Form.Item label="发送方式">
           <Radio.Group
@@ -616,12 +632,13 @@ const Messages: React.FC = () => {
           </Button>
         </Form.Item>
       </Form>
-    </Card>
+      </div>
+    </section>
   );
 
   return (
     <PageContainer>
-      <PageHeader title="站内信" />
+      <PageHeader title="站内信息" />
 
       <Tabs
         activeKey={tab}
@@ -661,7 +678,10 @@ const Messages: React.FC = () => {
             <Space wrap style={{ marginBottom: token.marginMD }}>
               <Tag color={TYPE_META[detail.msg_type]?.color}>{TYPE_META[detail.msg_type]?.label}</Tag>
               <Text type="secondary">
-                发送人：{detail.sender_name || (detail.msg_type === 'system' ? '系统' : detail.sender_id) || '系统'}
+                发送人：
+                {detail.msg_type === 'system' && !detail.sender_id
+                  ? '系统'
+                  : <PersonName name={detail.sender_name} employeeId={detail.sender_id} />}
               </Text>
               <Text type="secondary">{formatDateTime(detail.created_at)}</Text>
             </Space>

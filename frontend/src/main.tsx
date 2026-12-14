@@ -6,14 +6,13 @@
  * ============
  * 应用入口文件。负责：
  * 1. 挂载 React 根组件到 DOM
- * 2. 注入外观偏好上下文（新拟物/经典 × 浅色/深色）
+ * 2. 注入界面偏好上下文（浅色 / 深色）
  * 3. 依据偏好动态构造并注入 Ant Design 主题（ConfigProvider + 中文国际化）
- * 4. 加载全局样式（拟物变量层 → Tailwind 基础 → Ant Design 覆盖）
+ * 4. 加载全局样式（设计令牌 → Tailwind 基础 → Ant Design 覆盖）
  *
- * [改造 2026-09-19] 主题由静态改为**随偏好动态生成**：
- *   UiPrefsProvider 同时驱动两处 ——
- *     ① CSS 变量：通过 <html> 的 data-ui-style / data-color-mode 属性（见 UiPrefsContext）
- *     ② antd token：通过下文的 getAntdTheme() 注入 ConfigProvider
+ * [改造 2026-12-11] 删除新拟物皮肤：样式层由三层收敛为两层 ——
+ *   tokens.css（唯一变量源）→ styles/index.css（基础排版）→ global.css（组件微调）。
+ *   主题仍随明暗模式动态生成，UiPrefsProvider 同时驱动 CSS 变量与 antd token，
  *   两者同源，避免出现「组件样式变了、页面底色没变」的割裂。
  *
  * 数据流向：
@@ -26,26 +25,25 @@ import ReactDOM from 'react-dom/client';
 import { ConfigProvider, App } from 'antd';
 import zhCN from 'antd/locale/zh_CN'; // [改进] Ant Design 中文国际化
 import AppRoot from './App';
-// [改造 2026-09-19] 新拟物变量层：全站唯一视觉数值来源，必须最先导入，
-// 供后续 styles / global / neumorphism 引用（默认值与改造前一致，不改变现有观感）
-import './theme/neu-tokens.css';
+// [改造 2026-12-11] 设计令牌层：全站唯一视觉数值来源，必须最先导入，
+// 供 styles / global 引用（原 neu-tokens.css 已并入本文件）
+import './theme/tokens.css';
 import './styles/index.css';
 import './theme/global.css'; // [改进] Ant Design 全局样式覆盖
-import './theme/neumorphism.css'; // [改造 2026-09-19] 新拟物组件覆盖层（仅 neu 模式生效）
+import './theme/shell.css'; // [新增 2026-12-11] 应用外壳样式（侧栏 / 顶栏 / 用户区）
+import './theme/auth.css'; // [改造 2026-12-11] 登录 / 注册页（单列窄卡）
+import './theme/patterns.css'; // [新增 2026-12-11] 通用页面模式（指标条 / 队列 / 筛选条 / 人员卡）
 import { getAntdTheme } from './theme/antd-theme'; // [改造] 由 getAntdTheme 动态构造
 import { UiPrefsProvider, useUiPrefs } from './contexts/UiPrefsContext';
 
 /**
- * 应用外壳：读取外观偏好并构造主题。
+ * 应用外壳：读取明暗偏好并构造主题。
  * 必须是 UiPrefsProvider 的子组件才能使用 useUiPrefs。
  */
 const AppShell: React.FC = () => {
-  const { uiStyle, colorMode } = useUiPrefs();
+  const { colorMode } = useUiPrefs();
   // 偏好变化时重建主题对象；antd 内部按 token 值做差异处理，切换开销可控
-  const theme = useMemo(
-    () => getAntdTheme({ uiStyle, colorMode }),
-    [uiStyle, colorMode],
-  );
+  const theme = useMemo(() => getAntdTheme({ colorMode }), [colorMode]);
 
   return (
     <ConfigProvider theme={theme} locale={zhCN}>

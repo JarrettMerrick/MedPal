@@ -9,7 +9,7 @@
 import React, { useEffect, useState, useRef } from 'react';
 import { downloadBlob } from '../../utils/fileUtils';
 import { useNavigate, useParams, useLocation } from 'react-router-dom';
-import { Card, Descriptions, Tag, Button, Spin, Row, Col, Typography, Space, App, Flex, theme, Divider, Empty, Input } from 'antd';
+import { Descriptions, Tag, Button, Spin, Row, Col, Typography, Space, App, Flex, theme, Divider, Empty, Input } from 'antd';
 import { EditOutlined, DeleteOutlined, UserDeleteOutlined, UserAddOutlined, DownloadOutlined, CheckOutlined, CloseOutlined, EyeOutlined, CopyOutlined } from '@ant-design/icons';
 import { useAuth } from '../../contexts/AuthContext';
 import { getStaff, deleteStaff, updateStaffStatus } from '../../api/staff';
@@ -21,7 +21,7 @@ import type { StaffCard } from '../../types/staff-card';
 import { parseExpertiseParagraphs } from '../../utils/expertiseParagraphs';
 // [修复 2026-09-02] P4: 导入统一错误处理函数
 import { getErrorMessage } from '../../utils/format';
-import { WORK_TYPE_LABELS, WORK_TYPE_COLOR } from '../../types/staff';
+import { WORK_TYPE_LABELS, WORK_TYPE_HEX } from '../../types/staff';
 // [调整 2026-09-15] 新增导入 PERM_CARD_UPLOAD：工卡「确认/拒绝」由仅依赖后端 can_confirm 改为前端显式权限判定
 // [调整 2026-09-15] 新增导入 PERM_STAFF_VIEW / PERM_STAFF_VIEW_HISTORY：修改历史按钮与后端接口权限保持一致
 import { hasPermission, PERM_STAFF_EDIT, PERM_STAFF_DELETE, PERM_STAFF_STATUS, PERM_CARD_UPLOAD, PERM_STAFF_VIEW, PERM_STAFF_VIEW_HISTORY, PERM_STAFF_COPY_DETAIL } from '../../utils/permissions';
@@ -77,7 +77,6 @@ const buildStaffDetailText = (s: Staff): string => {
 // [修复 2026-09-02] P2: 提取高频内联 style 为常量
 const STYLES = {
   loading: { textAlign: 'center' as const, padding: 80 } as React.CSSProperties,
-  card: { marginBottom: 16 } as React.CSSProperties,
   sectionTitle: { marginTop: 0, marginBottom: 8 } as React.CSSProperties,
   blockText: { display: 'block' as const, marginBottom: 8 } as React.CSSProperties,
   photoContainer: { display: 'flex' as const, flexDirection: 'column' as const, alignItems: 'center', gap: 4 } as React.CSSProperties,
@@ -304,6 +303,8 @@ const StaffDetail: React.FC = () => {
 
   return (
     <PageContainer maxWidth={960}>
+      {/* [新增 2026-12-12] 入场动画：从列表卡片点入完整资料页时淡入上浮（见 patterns.css .page-enter） */}
+      <div className="page-enter">
       {/* Header */}
       <PageHeader
         title={staff.name}
@@ -322,7 +323,7 @@ const StaffDetail: React.FC = () => {
             {canCopyDetail && (
               <Button icon={<CopyOutlined />} onClick={handleCopyDetail}>一键复制</Button>
             )}
-            {canEdit && <Button icon={<EditOutlined />} onClick={() => navigate(`/staff/edit/${staff.employee_id}`, { state: { returnTo } })}>编辑</Button>}
+            {canEdit && <Button type="primary" icon={<EditOutlined />} onClick={() => navigate(`/staff/edit/${staff.employee_id}`, { state: { returnTo } })}>编辑</Button>}
             {canChangeStatus && (
               <Button
                 icon={staff.status === 'active' ? <UserDeleteOutlined /> : <UserAddOutlined />}
@@ -347,30 +348,57 @@ const StaffDetail: React.FC = () => {
       />
 
       {/* 基本信息 */}
-      {/* [调整 2026-10-20] lg 断点由 4 列改为 3 列：960px 容器下 4 列每列仅约 220px，
-          「所属部门 / 职称 / 职务 / 学历」会频繁折行；3 列后每列约 300px，可读性更好。
-           xs 1 列 / sm 2 列不变，字段顺序与数量保持一致（无值显示 '-'）。 */}
-      <Card title="基本信息" style={STYLES.card}>
-        <Descriptions column={{ xs: 1, sm: 2, lg: 3 }} size="small" bordered>
-          <Descriptions.Item label="工号"><Text strong>{staff.employee_id}</Text></Descriptions.Item>
-          <Descriptions.Item label="姓名">{staff.name}</Descriptions.Item>
-          <Descriptions.Item label="工种">
-            <Tag color={WORK_TYPE_COLOR[staff.work_type] || 'default'}>{WORK_TYPE_LABELS[staff.work_type] || staff.work_type}</Tag>
-          </Descriptions.Item>
-          <Descriptions.Item label="所属部门">{staff.department || '-'}</Descriptions.Item>
-          <Descriptions.Item label="职称">{staff.title || '-'}</Descriptions.Item>
-          <Descriptions.Item label="职务">{staff.position || '-'}</Descriptions.Item>
-          <Descriptions.Item label="学历">{staff.education || '-'}</Descriptions.Item>
-          <Descriptions.Item label="状态">
-            <Tag color={staff.status === 'active' ? 'green' : 'default'}>{staff.status === 'active' ? '在职' : '离职'}</Tag>
-          </Descriptions.Item>
-        </Descriptions>
-      </Card>
+      {/* [调整 2026-12-11] Card → panel：去掉 antd 卡片的外观差异，改用全站统一的面板头；
+          Descriptions 由带边框表格改为无边框三列，字段值靠排版对齐，不再靠格子线。 */}
+      <section className="panel">
+        <div className="panel__head">
+          <span className="panel__title">基本信息</span>
+        </div>
+        <div className="panel__body">
+          <Descriptions
+            column={{ xs: 1, sm: 2, lg: 3 }}
+            size="small"
+            colon={false}
+            labelStyle={{ color: 'var(--text-3)', marginInlineEnd: 16 }}
+          >
+            <Descriptions.Item label="工号">
+              <span className="person-card__id">{staff.employee_id}</span>
+            </Descriptions.Item>
+            <Descriptions.Item label="姓名">{staff.name}</Descriptions.Item>
+            <Descriptions.Item label="工种">
+              <span className="person-card__type">
+                <i
+                  className="person-card__dot"
+                  style={{ background: WORK_TYPE_HEX[staff.work_type] || 'var(--text-3)' }}
+                />
+                {WORK_TYPE_LABELS[staff.work_type] || staff.work_type}
+              </span>
+            </Descriptions.Item>
+            <Descriptions.Item label="所属部门">{staff.department || '-'}</Descriptions.Item>
+            <Descriptions.Item label="职称">{staff.title || '-'}</Descriptions.Item>
+            <Descriptions.Item label="职务">{staff.position || '-'}</Descriptions.Item>
+            <Descriptions.Item label="学历">{staff.education || '-'}</Descriptions.Item>
+            <Descriptions.Item label="状态">
+              <span className="person-card__type">
+                <i
+                  className="person-card__dot"
+                  style={{ background: staff.status === 'active' ? 'var(--ok)' : 'var(--text-disabled)' }}
+                />
+                {staff.status === 'active' ? '在职' : '离职'}
+              </span>
+            </Descriptions.Item>
+          </Descriptions>
+        </div>
+      </section>
 
       {/* 照片资料：形象照（左栏）+ 工作卡片（右栏）左右排列。
           [改进] 始终渲染两栏；未上传时 SafeImage 传 emptyText 显示"暂未上传，请上传！"占位框，
           已上传但文件丢失沿用 SafeImage 现有"文件已丢失/请重新上传"占位（规则同前）。 */}
-      <Card title="照片资料" style={STYLES.card}>
+      <section className="panel">
+        <div className="panel__head">
+          <span className="panel__title">照片资料</span>
+        </div>
+        <div className="panel__body">
         <Row gutter={[token.marginLG, token.marginMD]} align="top">
           {/* —— 左栏：形象照（正面/侧面始终渲染，未上传显示占位框） —— */}
           <Col flex="0 0 auto">
@@ -427,8 +455,11 @@ const StaffDetail: React.FC = () => {
                   // 加载完成前使用竖版占位，onLoad 读取 naturalWidth/Height 后更新。
                   const size = cardSizes[card.id];
                   const box = size ? computeCardBox(size.w, size.h) : { width: PORTRAIT_PHOTO_W, height: PORTRAIT_PHOTO_H };
+                  // [修复 2026-12-11] 该弹性项此前会被拉满整栏（478px），
+                  // 导致 200px 的卡片照片在其中居中、与上方「工作卡片」标题错位；
+                  // 改为按内容收缩（width: fit-content）后，标题与图片左边缘对齐。
                   return (
-                    <div key={card.id} className="staff-detail-photo" style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: token.marginXS }}>
+                    <div key={card.id} className="staff-detail-photo" style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: token.marginXS, width: 'fit-content' }}>
                       <div className="staff-detail-image" style={{ position: 'relative' }}>
                         <SafeImage
                           ref={(el) => { cardImageRefs.current[card.id] = el; }}
@@ -481,7 +512,8 @@ const StaffDetail: React.FC = () => {
               </Flex>
             ) : (
               // [改进] 无卡片记录时的空态占位
-              <div className="staff-detail-photo" style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: token.marginXS }}>
+              // [修复 2026-12-11] 与上方「工作卡片」标题左对齐：弹性项按内容收缩
+              <div className="staff-detail-photo" style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: token.marginXS, width: 'fit-content' }}>
                 <div className="staff-detail-image">
                   <SafeImage
                     src={null}
@@ -498,16 +530,21 @@ const StaffDetail: React.FC = () => {
             )}
           </Col>
         </Row>
-      </Card>
+        </div>
+      </section>
 
       {/* 专业能力 */}
       {showAdvanced && (
-        <Card title="专业能力" style={STYLES.card}>
+        <section className="panel">
+          <div className="panel__head">
+            <span className="panel__title">专业能力</span>
+          </div>
+          <div className="panel__body">
           {/* 专业擅长（简）：单段纯文本 + 标题右侧固定提醒 */}
           {staff.expertise_short && (
             <div style={{ marginBottom: token.marginLG }}>
               <Flex justify="space-between" align="center" wrap="wrap" gap={token.marginSM} style={{ marginBottom: token.marginXS }}>
-                <Title level={5} style={{ ...STYLES.sectionTitle, color: token.colorPrimary }}>专业擅长（简）</Title>
+                <Title level={5} style={{ ...STYLES.sectionTitle, color: 'var(--text-1)' }}>专业擅长（简）</Title>
                 <Text type="secondary" style={{ fontSize: token.fontSizeSM }}>
                   100 字以内，用于文字排版不能显示太多的地方
                 </Text>
@@ -525,12 +562,20 @@ const StaffDetail: React.FC = () => {
           {!staff.expertise_short && !staff.expertise_standard && !staff.social_appointments && !staff.honors && (
             <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="暂无专业能力信息" />
           )}
-        </Card>
+          </div>
+        </section>
       )}
 
       {/* 备注 */}
       {staff.remarks && (
-        <Card title="备注" style={STYLES.card}><Text style={STYLES.preWrapSimple}>{staff.remarks}</Text></Card>
+        <section className="panel">
+          <div className="panel__head">
+            <span className="panel__title">备注</span>
+          </div>
+          <div className="panel__body">
+            <Text style={STYLES.preWrapSimple}>{staff.remarks}</Text>
+          </div>
+        </section>
       )}
 
       {/* [调整 2026-09-11] 原「修改记录」区块随信息修改功能下线删除；
@@ -540,6 +585,7 @@ const StaffDetail: React.FC = () => {
         .staff-detail-image:hover > button,
         .staff-detail-image:hover > div { opacity: 1 !important; }
       `}</style>
+      </div>
     </PageContainer>
   );
 };

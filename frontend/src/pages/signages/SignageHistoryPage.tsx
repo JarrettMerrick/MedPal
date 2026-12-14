@@ -3,18 +3,22 @@
 // ② 「字段」列 field_name 与「旧值/新值」列的枚举值（status/validity_type）此前显示 raw 代码，
 //    统一接 signageFields 翻译为中文
 import React, { useState, useEffect } from 'react';
-import { Card, Table, Tag, message } from 'antd';
+import { Table, Tag, message } from 'antd';
 import { getSignageHistory, getSignage } from '../../api/signage';
 import type { SignageHistory as HistoryType, Signage } from '../../api/signage';
-import { useParams } from 'react-router-dom';
+import { useNavigate, useParams } from 'react-router-dom';
 // [统一时间口径] 时间展示一律走 utils/time（原 dayjs(v).format() 会把无时区标记的
 // UTC 串按浏览器本地时区解释，导致变更时间比北京时间少 8 小时）
 import { formatDateTimeStandard } from '../../utils/time';
 import { SIGNAGE_STATUS_MAP } from '../../constants/signageStatus';
 import { signageFieldLabel, formatSignageFieldValue } from '../../constants/signageFields';
+// [调整 2026-12-11] 页面骨架统一走 PageContainer / PageHeader；容器由 Card 改为 .panel
+import PageContainer from '../../components/PageContainer';
+import PageHeader from '../../components/PageHeader';
 
 const SignageHistoryPage: React.FC = () => {
   const { id } = useParams<{ id: string }>();
+  const navigate = useNavigate();
   const [loading, setLoading] = useState(false);
   const [history, setHistory] = useState<HistoryType[]>([]);
   const [total, setTotal] = useState(0);
@@ -48,22 +52,44 @@ const SignageHistoryPage: React.FC = () => {
   ];
 
   return (
-    <div>
+    <PageContainer maxWidth={960}>
+      <PageHeader title="变更历史" onBack={() => navigate(-1)} />
       {/* [修复 2026-09-09] 卡片头部状态改用统一映射，显示中文 */}
+      {/* [调整 2026-12-11] Card → panel 高版头部：标题 + 摘要行；状态改圆点+文字，仅异常上色 */}
       {signage && (
-        <Card title={`变更历史 - ${signage.code} ${signage.name}`} style={{ marginBottom: 16 }}>
-          <p>
-            编码: {signage.code} | 分类: {signage.category} | 状态:{' '}
-            <Tag color={(SIGNAGE_STATUS_MAP[signage.status] || { color: 'default' }).color}>
-              {(SIGNAGE_STATUS_MAP[signage.status] || { label: signage.status }).label}
-            </Tag>
-          </p>
-        </Card>
+        <section className="panel">
+          <div className="panel__head panel__head--tall">
+            <div className="panel__heading">
+              <span className="panel__title panel__title--lg">{signage.name}</span>
+              <span className="panel__meta">
+                编码 {signage.code} · 分类 {signage.category} · 状态{' '}
+                <span className="person-card__type" style={{ display: 'inline-flex' }}>
+                  <i
+                    className="person-card__dot"
+                    style={{
+                      background: signage.status === 'severely_damaged'
+                        ? 'var(--danger)'
+                        : (signage.status === 'normal' || signage.status === 'removed')
+                          ? 'var(--text-3)'
+                          : 'var(--warn)',
+                    }}
+                  />
+                  {(SIGNAGE_STATUS_MAP[signage.status] || { label: signage.status }).label}
+                </span>
+              </span>
+            </div>
+          </div>
+        </section>
       )}
-      <Card title="变更记录">
-        <Table columns={columns} dataSource={history} rowKey="id" loading={loading} pagination={{ current: page, pageSize: 20, total, onChange: setPage }} />
-      </Card>
-    </div>
+      <section className="panel">
+        <div className="panel__head">
+          <span className="panel__title">变更记录</span>
+        </div>
+        <div className="panel__body panel__body--flush">
+          <Table columns={columns} dataSource={history} rowKey="id" loading={loading} pagination={{ current: page, pageSize: 20, total, onChange: setPage }} />
+        </div>
+      </section>
+    </PageContainer>
   );
 };
 

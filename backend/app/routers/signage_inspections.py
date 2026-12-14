@@ -269,6 +269,17 @@ def list_inspections(
         allowed = get_user_department_scope(current_user, db)
     items, total = signage_service.get_inspections(db, page, page_size, code, inspector, start, end,
                                                    allowed_department_ids=allowed)
+    # [新增 2026-12-11] 提交人姓名批量回查（工号 → 姓名），一次查询避免逐行 N+1；
+    # 查不到（外网巡检账号 / 账号已停用）时返回 null，前端回落为只显示工号
+    inspector_ids = {str(r.inspector).strip() for r in items if r.inspector}
+    name_map: dict[str, str] = {}
+    if inspector_ids:
+        name_map = {
+            str(employee_id): name
+            for employee_id, name in db.query(User.employee_id, User.name)
+            .filter(User.employee_id.in_(inspector_ids)).all()
+            if employee_id
+        }
     out = []
     for r in items:
         s = r.signage
@@ -281,6 +292,8 @@ def list_inspections(
             "result": r.result,
             "inspection_date": str(r.inspection_date) if r.inspection_date else None,
             "inspector": r.inspector,
+            # [新增 2026-12-11] 提交人姓名（与 inspector 工号配对展示）
+            "inspector_name": name_map.get(str(r.inspector or "").strip()) or None,
             "notes": r.notes,
             "photo": r.photo,
             # [新增 2026-10-30] 外网巡检来源标记

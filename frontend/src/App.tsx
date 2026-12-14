@@ -18,6 +18,8 @@ import ProtectedRoute from './components/ProtectedRoute';
 import RoleGuard from './components/RoleGuard';
 // [新增 2026-11-03] 渲染期异常边界：页面崩溃时不再整页白屏（RCT-09）
 import ErrorBoundary from './components/ErrorBoundary';
+import PageTransition from './components/PageTransition';
+import { StaffProfileProvider } from './contexts/StaffProfileContext';
 // [新增 2026-11-04] 全局上传进度弹窗：所有附件上传的统一进度展示入口
 import { UploadProgressProvider } from './contexts/UploadProgressContext';
 // [新增 2026-09-17] 功能开关路由守卫：单位级开关关闭后拦截页面直达（与左侧菜单同口径）
@@ -175,6 +177,8 @@ const App: React.FC = () => {
           <SignageRepairBadgeProvider>
           {/* [新增 2026-11-04] 上传进度弹窗：包裹全部路由，任何页面的附件上传共用同一个进度弹窗 */}
           <UploadProgressProvider>
+          {/* [新增 2026-12-11] 人员简介弹窗：全站姓名可点击查看，单例挂在最外层 */}
+          <StaffProfileProvider>
           {/* [新增 2026-11-03] 整站兜底：登录页 / 布局本身崩溃时给出可操作页面而非白屏 */}
           <ErrorBoundary title="系统出错了">
           <Routes>
@@ -196,6 +200,7 @@ const App: React.FC = () => {
                   {/* [新增 2026-11-03] 内容区兜底：单个页面崩溃时保留侧边栏与顶栏，
                       用户可切换到其它页面继续工作，而不是整站白屏（RCT-09） */}
                   <ErrorBoundary>
+                  <PageTransition>
                   <Routes>
                     {/* [修复 2026-12-10] 根路径 "/" 显式重定向到工作台：
                         此前没有 "/" 路由，已登录（含刷新令牌自动恢复会话）时打开站点根
@@ -449,6 +454,7 @@ const App: React.FC = () => {
                         也无法区分"路径写错"与"页面被功能开关关闭"。 */}
                     <Route path="*" element={<NotFound />} />
                   </Routes>
+                  </PageTransition>
                   </ErrorBoundary>
                   </Suspense>
                   </FeatureRouteGuard>
@@ -458,6 +464,7 @@ const App: React.FC = () => {
           />
           </Routes>
           </ErrorBoundary>
+          </StaffProfileProvider>
           </UploadProgressProvider>
           </SignageRepairBadgeProvider>
           </MessageUnreadProvider>

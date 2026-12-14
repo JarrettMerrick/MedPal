@@ -7,6 +7,8 @@ from sqlalchemy import func as sa_func
 from sqlalchemy.orm import Session
 
 from app.models.signage import Signage, SignageInspection, SignageRepair
+# [新增 2026-12-11] 巡检提交人姓名回查用（inspector 存的是工号）
+from app.models.user import User
 from app.services.signage_alert_service import (
     get_abnormal_status, get_inspections_due_soon, get_inspections_overdue,
     get_expiring_validity, get_repairs_in_progress,
@@ -124,11 +126,23 @@ def build_overview(db: Session) -> dict:
         .order_by(SignageInspection.created_at.desc(), SignageInspection.id.desc())
         .limit(10).all()
     )
+    # [新增 2026-12-11] 提交人姓名批量回查（工号 → 姓名），一次查询避免逐行 N+1
+    inspector_ids = {str(i.inspector).strip() for i, _ in inspection_rows if i.inspector}
+    inspector_names: dict[str, str] = {}
+    if inspector_ids:
+        inspector_names = {
+            str(employee_id): name
+            for employee_id, name in db.query(User.employee_id, User.name)
+            .filter(User.employee_id.in_(inspector_ids)).all()
+            if employee_id
+        }
     recent_inspections = [
         {
             "id": i.id, "signage_id": s.id, "code": s.code, "name": s.name,
             "result": i.result, "result_label": STATUS_LABELS.get(i.result, i.result),
             "inspector": i.inspector,
+            # [新增 2026-12-11] 提交人姓名（查不到时为 null，前端回落为只显示工号）
+            "inspector_name": inspector_names.get(str(i.inspector or "").strip()) or None,
             # [统一时间口径] 带 Z 的 UTC ISO，前端统一转本地时区
             "created_at": to_iso_utc(i.created_at),
             "photo": i.photo,

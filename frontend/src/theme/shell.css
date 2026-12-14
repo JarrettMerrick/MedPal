@@ -1,0 +1,234 @@
+/*
+ * Copyright (c) 2026 Jarrett Merrick Zhang (zjm20@vip.qq.com)
+ * Licensed under the MIT License. See LICENSE file for details.
+ *
+ * 应用外壳样式（侧栏 / 顶栏 / 用户区）
+ * ================================
+ * [新增 2026-12-11] 外壳原先的全部视觉来自 neumorphism.css 的拟物覆盖层，
+ * 皮肤删除后由本文件接管。原则：
+ *   - 侧栏与顶栏用"表面色 + 一根发丝线"与内容区区分，不投阴影；
+ *   - 当前选中项用"左侧 3px 品牌色竖线 + 极浅同色底"表达，
+ *     代替原先整块主色填充（一屏只有一个"当前"，不该有第二个亮块）；
+ *   - 顶栏只承载全局动作，页面标题降级为 13px 的位置提示。
+ */
+
+.app-shell__sider {
+  /* 外壳比页底亮、比面板略暖：形成"壳 → 底 → 面板"三级，页面不再扁平 */
+  background: var(--bg-chrome);
+  border-right: 1px solid var(--line-soft);
+}
+
+/* ---------- 品牌块 ---------- */
+.app-shell__brand {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  /* [调整 2026-12-12] 高度 64 → 56（Pro Logo 区规格，与 64px 顶栏形成层级），
+     间距 10 → 8，统一到 8px 栅格 */
+  gap: 8px;
+  height: 56px;
+  padding: 0 16px;
+  flex-shrink: 0;
+  border-bottom: 1px solid var(--line-softer);
+}
+
+.app-shell__brand-text {
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 1.3;
+  color: var(--text-1);
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* ---------- 导航 ---------- */
+.app-shell__sider .ant-menu {
+  border-inline-end: 0 !important;
+  background: transparent;
+  /* [调整 2026-12-12] 菜单容器水平内缩 12px：菜单项/选中底与栏边留出呼吸，
+     文字起点（12 容器 + 12 项）仍为 24px，与 antd 图标节奏一致 */
+  padding: 8px 12px;
+}
+
+/* [调整 2026-12-12] 补 (0,5,0) 组内项选择器：antd 对组内项/标题有 (0,4,0) 的
+   padding-inline: 28px 16px，会压过下面 (0,3,0) 的 12px，须以更高特异性对齐 */
+.app-shell__sider .ant-menu .ant-menu-item-group .ant-menu-item-group-list .ant-menu-item,
+.app-shell__sider .ant-menu .ant-menu-item-group .ant-menu-item-group-list .ant-menu-submenu-title,
+.app-shell__sider .ant-menu-inline .ant-menu-item,
+.app-shell__sider .ant-menu-inline .ant-menu-submenu-title {
+  padding-inline: 12px;
+}
+
+/* 分组标签：20px 顶距把分组"分段"，8px 底距贴住组内首项；首组顶距收 8px 避免顶部空档 */
+.app-shell__sider .ant-menu-item-group-title {
+  padding: 20px 12px 8px;
+  font-size: 12px;
+  line-height: 1.6;
+  color: var(--text-3);
+}
+
+.app-shell__sider .ant-menu-item-group:first-child .ant-menu-item-group-title {
+  padding-top: 8px;
+}
+
+/* 当前项：左侧竖线 + 极浅底。竖线只在选中态出现，是这套系统的"签名细节" */
+.app-shell__sider .ant-menu-item,
+.app-shell__sider .ant-menu-submenu-title {
+  position: relative;
+}
+
+.app-shell__sider .ant-menu-item-selected::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  top: 8px;
+  bottom: 8px;
+  width: 3px;
+  border-radius: 0 2px 2px 0;
+  background: var(--accent);
+}
+
+/* 父级分组不再整块高亮：选中态只给最末级菜单项，避免"同时选中两个"的错觉。
+   父级仅保留文字/图标的主色，表示"当前在这个分组里" */
+.app-shell__sider .ant-menu-submenu-selected > .ant-menu-submenu-title {
+  background: transparent;
+}
+
+.app-shell__sider .ant-menu-submenu-selected > .ant-menu-submenu-title:hover {
+  background: var(--bg-hover);
+}
+
+/* [调整 2026-12-12] 选中项与常规项同为整块 8px 圆角（对齐 Menu token itemBorderRadius），
+   取代原先的「右侧半圆角」；配合容器 12px 内缩，形成通行的卡片式选中态 */
+.app-shell__sider .ant-menu-item-selected {
+  border-radius: 8px;
+}
+
+/* ---------- 侧栏底部 ---------- */
+.app-shell__footer {
+  flex-shrink: 0;
+  border-top: 1px solid var(--line-softer);
+  /* [调整 2026-12-12] 水平 12px 与菜单容器内缩对齐，底边 4→12px 加大留白 */
+  padding: 8px 12px 12px;
+  text-align: center;
+}
+
+.app-shell__version {
+  font-size: 12px;
+  color: var(--text-3);
+  padding-bottom: 8px;
+  cursor: pointer;
+  user-select: none;
+  transition: color var(--dur-fast) var(--ease-out);
+}
+
+.app-shell__version:hover {
+  color: var(--accent);
+}
+
+.app-shell__version:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+  border-radius: var(--radius-xs);
+}
+
+/* ---------- 顶栏 ---------- */
+.app-shell__header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  height: 64px;
+  padding: 0 20px;
+  background: var(--bg-chrome);
+  border-bottom: 1px solid var(--line-soft);
+  position: sticky;
+  top: 0;
+  z-index: 99;
+}
+
+/* 位置提示：页面级标题在内容区（20px），这里只是"你在哪" */
+.app-shell__crumb {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: var(--font-sm);
+  color: var(--text-3);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.app-shell__crumb-group {
+  color: var(--text-3);
+}
+
+.app-shell__crumb-sep {
+  color: var(--text-3);
+  opacity: 0.6;
+}
+
+.app-shell__crumb-page {
+  color: var(--text-1);
+  font-weight: 500;
+}
+
+.app-shell__actions {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+}
+
+/* 用户区：整块可点，hover 只变底色，不做投影 */
+.app-shell__user.ant-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  height: 36px;
+  padding: 0 8px;
+  border-radius: var(--radius-control);
+  color: var(--text-2);
+}
+
+.app-shell__user.ant-btn:hover {
+  background: var(--bg-hover);
+}
+
+.app-shell__user-name {
+  font-size: var(--font-sm);
+  max-width: 120px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* ---------- 内容区 ---------- */
+.app-shell__content {
+  min-height: calc(100vh - 64px);
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+/* 页脚标语：弱化到接近分割线的存在感 */
+.app-shell__slogan {
+  margin-top: auto;
+  padding-top: 24px;
+  text-align: center;
+  font-size: 12px;
+  color: var(--text-3);
+  flex-shrink: 0;
+}
+
+@media (max-width: 767px) {
+  .app-shell__header {
+    padding: 0 12px;
+  }
+
+  .app-shell__user-name {
+    display: none;
+  }
+}

@@ -199,6 +199,10 @@ def _to_item(
         "inspection_photo": inspection.photo if inspection else None,
         "inspection_date": inspection.inspection_date.isoformat() if inspection and inspection.inspection_date else None,
         "inspection_inspector": inspection.inspector if inspection else None,
+        # [新增 2026-12-11] 巡检提交人姓名（与工号配对展示；查不到为 None）
+        "inspection_inspector_name": (
+            name_map.get(str(inspection.inspector or "").strip()) or None
+        ) if inspection else None,
         "started_by": r.started_by,
         # [新增 2026-09-17] 发起人 / 完成人姓名（工号回查人员表；查不到则为空）
         "started_by_name": name_map.get(str(r.started_by or "").strip()) or None,
@@ -237,15 +241,21 @@ def _pending_signages(db: Session, keyword=None, signage_id=None, start_date=Non
     return q.order_by(Signage.code).all()
 
 
-def _pending_to_item(s: Signage, inspection_map: dict[int, SignageInspection] | None = None) -> dict:
+def _pending_to_item(
+    s: Signage, inspection_map: dict[int, SignageInspection] | None = None,
+    name_map: dict | None = None,
+) -> dict:
     """[新增 2026-09-17] 待维修标识 → 列表行（结构对齐维修记录行，维修字段留空）。
 
     id 复用标识 id：前端按 status 区分 rowKey（待维修行与维修记录行不会混淆）。
 
     [调整 2026-10-20] 补出最近一次巡检照片：待维修行没有维修记录，
     此前的照片只能靠 repair_photo_before（为空），导致详情页看不到巡检上传的现场照片。
+
+    [新增 2026-12-11] 补 name_map：巡检提交人与维修记录行一样按「姓名（工号）」展示。
     """
     inspection = (inspection_map or {}).get(s.id)
+    name_map = name_map or {}
     return {
         "id": s.id,
         "signage_id": s.id,
@@ -264,6 +274,10 @@ def _pending_to_item(s: Signage, inspection_map: dict[int, SignageInspection] | 
         "inspection_photo": inspection.photo if inspection else None,
         "inspection_date": inspection.inspection_date.isoformat() if inspection and inspection.inspection_date else None,
         "inspection_inspector": inspection.inspector if inspection else None,
+        # [新增 2026-12-11] 巡检提交人姓名（与工号配对展示；查不到为 None）
+        "inspection_inspector_name": (
+            name_map.get(str(inspection.inspector or "").strip()) or None
+        ) if inspection else None,
         "started_by": None, "started_by_name": None, "started_at": None,
         "completed_by": None, "completed_by_name": None, "completed_at": None,
         "duration_hours": None,
@@ -303,9 +317,14 @@ def list_repairs(db: Session, page: int = 1, page_size: int = 20, **filters) -> 
     signage_ids = [s.id for s in pending_slice] + [r.signage_id for r in rows]
     inspection_map = _latest_inspection_map(db, signage_ids)
 
-    items: list[dict] = [_pending_to_item(s, inspection_map) for s in pending_slice]
+    # [新增 2026-12-11] 姓名映射同时覆盖「发起 / 完成人」与「巡检提交人」，一次查询取齐
+    name_map = _user_name_map(
+        db,
+        [x for r in rows for x in (r.started_by, r.completed_by)]
+        + [i.inspector for i in inspection_map.values() if i],
+    )
+    items: list[dict] = [_pending_to_item(s, inspection_map, name_map) for s in pending_slice]
     if rows:
-        name_map = _user_name_map(db, [x for r in rows for x in (r.started_by, r.completed_by)])
         items.extend([_to_item(r, name_map, inspection_map) for r in rows])
     return items, total
 

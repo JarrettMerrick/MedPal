@@ -18,7 +18,7 @@
  * 功能清单由后端 `FEATURE_META` 下发，新增功能开关时前端无需改动。
  */
 import React, { useEffect, useState } from 'react';
-import { App, Alert, Card, Space, Switch, Tag, Typography, theme } from 'antd';
+import { App, Alert, Space, Spin, Switch, Tag, Typography, theme } from 'antd';
 import {
   ControlOutlined, FileTextOutlined, FolderOpenOutlined, MessageOutlined,
   NotificationOutlined, PictureOutlined, ScheduleOutlined, TagsOutlined,
@@ -105,7 +105,8 @@ const FeatureSettings: React.FC = () => {
         <Text type="secondary">
           控制本单位的整体功能启停。关闭后对应菜单入口隐藏、相关接口拒绝访问；数据不会删除，重新开启即可继续使用。
         </Text>
-        <Tag color={canEdit ? 'green' : 'default'} style={{ marginLeft: token.marginXS }}>
+        {/* [调整 2026-12-11] 可编辑/只读标签去色：模式提示不占状态色 */}
+        <Tag style={{ marginLeft: token.marginXS }}>
           {canEdit ? '可编辑' : '只读'}
         </Tag>
       </div>
@@ -128,39 +129,41 @@ const FeatureSettings: React.FC = () => {
       />
 
       <Space direction="vertical" size={token.marginMD} style={{ width: '100%' }}>
+        {/* [调整 2026-12-11] Card → panel：开关卡改用「栏头（名称+开关）/ 栏体（说明）」结构 */}
         {items.map((item) => (
-          <Card
-            key={item.key}
-            loading={loading}
-            title={
-              <Space>
-                {FEATURE_ICONS[item.key] || <ControlOutlined />}
-                {item.label}
-              </Space>
-            }
-            extra={
-              <Switch
-                checked={item.enabled}
-                checkedChildren="已开启"
-                unCheckedChildren="已关闭"
-                loading={savingKey === item.key}
-                disabled={!canEdit}
-                onChange={(next) => toggle(item, next)}
-              />
-            }
-          >
-            <Text type="secondary" style={{ display: 'block', marginBottom: token.marginXS }}>
-              影响范围：{item.applies_to}
-            </Text>
-            <Text>{item.description}</Text>
-            {/* [调整 2026-09-14] 原「对应权限点」逐卡片重复展示已移除：
-                所有功能开关共用同一个权限点，统一在页面顶部说明中提示即可 */}
-          </Card>
+          <Spin key={item.key} spinning={loading}>
+            <section className="panel">
+              <div className="panel__head">
+                <Space>
+                  {FEATURE_ICONS[item.key] || <ControlOutlined />}
+                  <span className="panel__title">{item.label}</span>
+                </Space>
+                <div className="panel__actions">
+                  <Switch
+                    checked={item.enabled}
+                    checkedChildren="已开启"
+                    unCheckedChildren="已关闭"
+                    loading={savingKey === item.key}
+                    disabled={!canEdit}
+                    onChange={(next) => toggle(item, next)}
+                  />
+                </div>
+              </div>
+              <div className="panel__body">
+                <Text type="secondary" style={{ display: 'block', marginBottom: token.marginXS }}>
+                  影响范围：{item.applies_to}
+                </Text>
+                <Text>{item.description}</Text>
+                {/* [调整 2026-09-14] 原「对应权限点」逐卡片重复展示已移除：
+                    所有功能开关共用同一个权限点，统一在页面顶部说明中提示即可 */}
+              </div>
+            </section>
+          </Spin>
         ))}
         {!loading && items.length === 0 && (
-          <Card>
-            <Text type="secondary">暂无可配置的功能开关</Text>
-          </Card>
+          <section className="panel">
+            <div className="panel__empty panel__empty--compact">暂无可配置的功能开关</div>
+          </section>
         )}
       </Space>
     </PageContainer>

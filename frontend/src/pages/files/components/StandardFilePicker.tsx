@@ -95,7 +95,8 @@ const StandardFilePicker: React.FC<StandardFilePickerProps> = ({
       width={720}
       destroyOnHidden
     >
-      <Space wrap style={{ marginBottom: 12 }}>
+      {/* [调整 2026-12-11] 筛选行改用全局 .filters 节奏（与列表页筛选条一致） */}
+      <div className="filters">
         <Input
           allowClear
           placeholder="搜索标准设计文件名"
@@ -107,7 +108,7 @@ const StandardFilePicker: React.FC<StandardFilePickerProps> = ({
         />
         {/* [新增 2026-09-17] 标识表单场景：锁定为当前标识分类，不提供跨分类下拉 */}
         {limitToCategory ? (
-          <Tag color="blue" style={{ marginInlineEnd: 0 }}>
+          <Tag style={{ marginInlineEnd: 0 }}>
             仅限「{categoryName}」分类
           </Tag>
         ) : (
@@ -122,10 +123,10 @@ const StandardFilePicker: React.FC<StandardFilePickerProps> = ({
             options={categoryOptions}
           />
         )}
-        <Text type="secondary" style={{ fontSize: 12 }}>
+        <Text type="secondary" style={{ fontSize: 12, fontVariantNumeric: 'tabular-nums' }}>
           共 {items.length} 个标准文件
         </Text>
-      </Space>
+      </div>
 
       {loading ? (
         <div style={{ textAlign: 'center', padding: 32 }}><Spin /></div>
@@ -173,7 +174,8 @@ const StandardFilePicker: React.FC<StandardFilePickerProps> = ({
                     <StarFilled style={{ color: 'var(--warn)' }} />
                     <span>{item.name}</span>
                     <Tag style={{ marginInlineEnd: 0 }}>{fileExtLabel(item.file_ext)}</Tag>
-                    {item.category_name && <Tag color="blue" style={{ marginInlineEnd: 0 }}>{item.category_name}</Tag>}
+                    {/* [调整 2026-12-11] 分类标签去色：分类不表达状态 */}
+                    {item.category_name && <Tag style={{ marginInlineEnd: 0 }}>{item.category_name}</Tag>}
                   </Space>
                 )}
                 description={

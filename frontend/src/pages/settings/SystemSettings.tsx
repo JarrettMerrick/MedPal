@@ -10,7 +10,7 @@
  */
 import React, { useEffect, useState } from 'react';
 import {
-  App, Button, Card, Col, Divider, Form, Input, Row, Space, Tag, Typography, Upload, theme,
+  App, Button, Col, Divider, Form, Input, Row, Space, Tag, Typography, Upload, theme,
 } from 'antd';
 import { ReloadOutlined, UploadOutlined } from '@ant-design/icons';
 import type { UploadProps } from 'antd';
@@ -175,19 +175,22 @@ const SystemSettings: React.FC = () => {
     <PageContainer>
       <PageHeader title="单位设置" />
 
-      <div style={{ marginBottom: token.marginMD }}>
-        <Text type="secondary">
-          维护单位 Logo 与单位名称，保存后统一应用于登录页、导航栏、工作台以及浏览器标题与页签图标。
-        </Text>
-        <Tag color={canEdit ? 'green' : 'default'} style={{ marginLeft: token.marginXS }}>
+      {/* [调整 2026-12-11] 说明文字降为页头下方一行弱化提示：不再单独占一个灰色段落 */}
+      <p className="page-hint">
+        维护单位 Logo 与单位名称，保存后统一应用于登录页、导航栏、工作台以及浏览器标题与页签图标。
+        <Tag color={canEdit ? 'green' : 'default'} style={{ marginLeft: 8 }}>
           {canEdit ? '可编辑' : '只读'}
         </Tag>
-      </div>
+      </p>
 
       <Row gutter={[token.marginMD, token.marginMD]}>
         {/* 单位 Logo */}
         <Col xs={24} lg={12}>
-          <Card title="单位 Logo" style={{ height: '100%' }}>
+          <section className="panel" style={{ height: '100%' }}>
+            <div className="panel__head">
+              <span className="panel__title">单位 Logo</span>
+            </div>
+            <div className="panel__body">
             <Row gutter={token.marginMD} align="middle">
               <Col xs={24} sm={10} style={{ marginBottom: token.marginSM }}>
                 <div style={checkerBoard}>{logoPreview}</div>
@@ -219,12 +222,17 @@ const SystemSettings: React.FC = () => {
                 </Space>
               </Col>
             </Row>
-          </Card>
+            </div>
+          </section>
         </Col>
 
         {/* 单位名称 */}
         <Col xs={24} lg={12}>
-          <Card title="单位名称与系统名称" style={{ height: '100%' }}>
+          <section className="panel" style={{ height: '100%' }}>
+            <div className="panel__head">
+              <span className="panel__title">单位名称与系统名称</span>
+            </div>
+            <div className="panel__body">
             <Form<NameFormValues> form={form} layout="vertical" disabled={!canEdit}>
               <Form.Item
                 label="单位名称（中文）"
@@ -286,12 +294,17 @@ const SystemSettings: React.FC = () => {
                 </Button>
               </Space>
             </Form>
-          </Card>
+            </div>
+          </section>
         </Col>
       </Row>
 
       {/* 全局效果预览 */}
-      <Card title="全局效果预览" style={{ marginTop: token.marginMD }}>
+      <section className="panel" style={{ marginTop: 0 }}>
+        <div className="panel__head">
+          <span className="panel__title">全局效果预览</span>
+        </div>
+        <div className="panel__body">
         <Row gutter={[token.marginLG, token.marginMD]}>
           <Col xs={24} md={12}>
             <Text type="secondary" style={{ fontSize: token.fontSizeSM }}>登录页品牌区</Text>
@@ -301,11 +314,10 @@ const SystemSettings: React.FC = () => {
                 padding: token.paddingLG,
                 borderRadius: token.borderRadiusLG,
                 textAlign: 'center',
-                /* [改造 2026-09-19] 与登录页现状对齐：品牌区已改为「同色底 + 双向阴影」的
-                   新拟物面板（见 global.css 的 .auth-neu__brand），此处预览同步改变量，
-                   文字由品牌底白字改为三级语义文字 */
-                background: 'var(--neu-bg)',
-                boxShadow: 'var(--neu-raised-sm)',
+                /* [改造 2026-12-11] 预览与现在的登录页对齐：白卡 + 发丝线 + 无阴影，
+                   不再引用已经删除的新拟物变量 */
+                background: 'var(--bg-surface)',
+                border: '1px solid var(--line-soft)',
                 color: 'var(--text-1)',
               }}
             >
@@ -314,7 +326,7 @@ const SystemSettings: React.FC = () => {
                 style={{
                   height: 64, width: 'fit-content', maxWidth: '100%', padding: '0 16px',
                   margin: '0 auto 12px', borderRadius: 14,
-                  background: 'var(--neu-bg)', display: 'flex',
+                  background: 'transparent', display: 'flex',
                   alignItems: 'center', justifyContent: 'center', overflow: 'hidden',
                 }}
               >
@@ -357,7 +369,7 @@ const SystemSettings: React.FC = () => {
                 padding: '0 16px',
                 border: `1px solid ${token.colorBorderSecondary}`,
                 borderRadius: token.borderRadiusLG,
-                background: 'var(--neu-bg)',
+                background: 'var(--bg-chrome)',
               }}
             >
               {/* [调整 2026-09-10] 与导航栏保持一致：高度固定 34px，宽度随 Logo 比例伸缩 */}
@@ -365,7 +377,8 @@ const SystemSettings: React.FC = () => {
                 style={{
                   height: 34, minWidth: 34, width: 'fit-content', maxWidth: 140,
                   borderRadius: 10, overflow: 'hidden', padding: '0 6px',
-                  background: 'linear-gradient(135deg, #0E7F8A, #0A6771)',
+                  /* [改造 2026-12-11] 去掉旧品牌渐变色块：Logo 直接落在页头底色上 */
+                  background: 'transparent',
                   display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0,
                 }}
               >
@@ -375,7 +388,8 @@ const SystemSettings: React.FC = () => {
             </div>
           </Col>
         </Row>
-      </Card>
+        </div>
+      </section>
     </PageContainer>
   );
 };

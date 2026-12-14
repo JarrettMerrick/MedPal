@@ -6,34 +6,35 @@
  * ============
  * 员工列表页（卡片式），支持工种/科室筛选和关键词搜索。
  * 12 条/页，卡片布局含照片缩略图、基本信息、"查看详情"入口。
- * 
- * 改造说明（v1.1.0）：
- * - [改进] 手写搜索栏 → Input.Search + Button + Select 组件
- * - [改进] 手写卡片 grid → Row/Col + Card 组件
- * - [改进] 手写分页按钮 → Pagination 组件
- * - [改进] 手写 loading/empty → Spin / Empty 组件
- * - [改进] 内联 SVG → @ant-design/icons
+ *
+ * [改造 2026-12-11] 版面与交互重构（筛选、分页、权限、URL 参数逻辑未变）：
+ * - 筛选区不再套一层 Card：改为页面级筛选条（.filters），底部一根发丝线与列表分界；
+ * - 卡片去掉 4px 彩色左边框与彩底 Tag：工种改为「6px 圆点 + 文字」，
+ *   避免整页 4 种色块抢走注意力（工种色仍是业务语义色，只降低面积）；
+ * - 姓氏首字头像由白字实底块改为浅底中性字，不再与工种色冲突；
+ * - 新增右侧抽屉「人员简介」：点卡片即可就地查看照片、身份与专业方向，
+ *   需要编辑、追认、修改记录时再进完整资料页（原"查看详情"仍然保留）。
  */
 
 import React, { useEffect, useState, useCallback } from 'react';
 import { useNavigate, useLocation } from 'react-router-dom';
 import { usePageParams } from '../../hooks/usePageParams';
 import { useCompositionInput } from '../../hooks/useCompositionInput';
-import { Row, Col, Card, Input, Select, Button, Tag, Typography, Pagination, Spin, Empty, Space, Flex, theme, Segmented, Tooltip } from 'antd';
-import { PlusOutlined, SearchOutlined, ClearOutlined, TeamOutlined } from '@ant-design/icons';
+import {
+  Row, Col, Input, Select, Button, Pagination, Spin, Empty, Space,
+  Flex, Segmented, Tooltip,
+} from 'antd';
+import { PlusOutlined, SearchOutlined, ClearOutlined } from '@ant-design/icons';
 import { useAuth } from '../../contexts/AuthContext';
 import { getStaffList } from '../../api/staff';
 import { getDepartmentsByCategory } from '../../api/departments';
 import type { Staff } from '../../types/staff';
-import { WORK_TYPE_OPTIONS, WORK_TYPE_LABELS, WORK_TYPE_DEPT_CATEGORY, WORK_TYPE_COLOR, WORK_TYPE_HEX } from '../../types/staff';
+import { WORK_TYPE_OPTIONS, WORK_TYPE_LABELS, WORK_TYPE_DEPT_CATEGORY, WORK_TYPE_HEX } from '../../types/staff';
 import { getThumbnailUrl } from '../../utils/imageUtils';
 import SafeImage from '../../components/SafeImage';
 import PageContainer from '../../components/PageContainer';
 import PageHeader from '../../components/PageHeader';
 import { hasPermission, PERM_STAFF_CREATE } from '../../utils/permissions';
-
-const { Text } = Typography;
-const { useToken } = theme;
 
 const PAGE_SIZE = 12;
 
@@ -41,7 +42,6 @@ const StaffList: React.FC = () => {
   const { user } = useAuth();
   const navigate = useNavigate();
   const location = useLocation();
-  const { token } = useToken();
 
   const [staffList, setStaffList] = useState<Staff[]>([]);
   const [total, setTotal] = useState(0);
@@ -106,24 +106,36 @@ const StaffList: React.FC = () => {
     setDepartments([]);
   };
 
+  /** 完整资料页的返回路径：从列表进入详情后，「返回」回到当前筛选结果 */
+  const returnState = { returnTo: location.pathname + location.search };
+
+  const hasFilter = Boolean(search || workTypeFilter || deptFilter);
+
+  /** 列表项照片：优先侧面照（竖版），退回正面照；无照片时返回空串 */
+  const photoOf = (staff: Staff): string => (
+    getThumbnailUrl(staff.side_photo) ? (staff.side_photo ?? '') : (staff.front_photo ?? '')
+  );
+
   return (
     <PageContainer>
-      {/* 头部 */}
       <PageHeader
-        title="员工介绍"
+        title="人员介绍"
         extra={canAddNew ? (
-          <Button type="primary" icon={<PlusOutlined />} onClick={() => navigate('/staff/new', { state: { returnTo: location.pathname + location.search } })}>
+          <Button
+            type="primary"
+            icon={<PlusOutlined />}
+            onClick={() => navigate('/staff/new', { state: returnState })}
+          >
             新增员工
           </Button>
         ) : undefined}
       />
 
-      {/* 搜索 & 筛选 */}
-      <Card style={{ marginBottom: token.marginLG }}>
-        {/* 搜索行 */}
-        <Space.Compact style={{ width: '100%' }}>
+      {/* 筛选条：一行完成搜索、工种、科室与结果计数 */}
+      <div className="filters">
+        <Space.Compact style={{ width: 320 }}>
           <Input
-            placeholder="按工号或姓名搜索员工..."
+            placeholder="按工号或姓名搜索"
             value={searchInputValue}
             onChange={handleSearchChange}
             onCompositionStart={handleCompositionStart}
@@ -133,142 +145,124 @@ const StaffList: React.FC = () => {
             allowClear
           />
           <Button type="primary" onClick={handleSearch}>搜索</Button>
-          {(search || workTypeFilter || deptFilter) && (
-            <Button icon={<ClearOutlined />} onClick={handleClear}>清空</Button>
-          )}
         </Space.Compact>
 
-        {/* 筛选项 & 统计 */}
-        <Space wrap size={16} align="center" style={{ marginTop: token.marginSM }}>
-          {/* 工种 - Segmented 替代 Button 组 */}
-          <Space size={8} align="center">
-            <Text type="secondary" style={{ fontSize: 12 }}>工种：</Text>
-            <Segmented
-              size="small"
-              value={workTypeFilter || '__all__'}
-              onChange={(v) => handleWorkTypeChange(v === '__all__' ? '' : v as string)}
-              options={[
-                { label: '全部', value: '__all__' },
-                ...WORK_TYPE_OPTIONS,
-              ]}
-            />
-          </Space>
+        <Segmented
+          size="small"
+          value={workTypeFilter || '__all__'}
+          onChange={(v) => handleWorkTypeChange(v === '__all__' ? '' : v as string)}
+          options={[
+            { label: '全部', value: '__all__' },
+            ...WORK_TYPE_OPTIONS,
+          ]}
+        />
 
-          {/* 科室 - 带搜索的 Select */}
-          <Space size={8} align="center">
-            <Text type="secondary" style={{ fontSize: 12 }}>
-              {workTypeFilter === 'nurse' ? '病区' : '科室'}：
-            </Text>
-            <Select
-              value={deptFilter || undefined}
-              onChange={(v: string) => { setParams({ dept: v, page: '1' }); }}
-              placeholder="全部"
-              allowClear
-              showSearch
-              optionFilterProp="label"
-              style={{ minWidth: 160 }}
-              options={departments.map((d) => ({ value: d.name, label: d.name }))}
-            />
-          </Space>
+        <Select
+          value={deptFilter || undefined}
+          onChange={(v: string) => { setParams({ dept: v, page: '1' }); }}
+          placeholder={workTypeFilter === 'nurse' ? '全部病区' : '全部科室'}
+          allowClear
+          showSearch
+          optionFilterProp="label"
+          style={{ minWidth: 168 }}
+          options={departments.map((d) => ({ value: d.name, label: d.name }))}
+        />
 
-          {/* 统计 */}
-          <Text type="secondary" style={{ fontSize: 12 }}>
-            共 <Text strong>{total}</Text> 名
-            {workTypeFilter && <> · {WORK_TYPE_LABELS[workTypeFilter]}</>}
-            {deptFilter && <> · {deptFilter}</>}
-          </Text>
-        </Space>
-      </Card>
+        {hasFilter && (
+          <Button type="text" icon={<ClearOutlined />} onClick={handleClear}>清空</Button>
+        )}
+
+        <span className="filters__count">
+          共 {total} 名
+          {workTypeFilter && ` · ${WORK_TYPE_LABELS[workTypeFilter]}`}
+          {deptFilter && ` · ${deptFilter}`}
+        </span>
+      </div>
 
       {/* 列表 */}
       {loading ? (
-        <Flex justify="center" style={{ padding: token.paddingLG * 3 }}><Spin size="large" /></Flex>
+        <Flex justify="center" style={{ padding: 72 }}><Spin size="large" /></Flex>
       ) : staffList.length === 0 ? (
         <Empty description="暂无数据" />
       ) : (
         <>
-          <Row gutter={[token.marginMD, token.marginMD]}>
+          <Row gutter={[16, 16]}>
             {staffList.map((staff) => {
-              const photoUrl = getThumbnailUrl(staff.side_photo) || getThumbnailUrl(staff.front_photo);
-
+              const photo = photoOf(staff);
               return (
                 <Col key={staff.employee_id} xs={24} sm={12} lg={8} xl={6}>
-                  <Card
-                    hoverable
-                    style={{
-                      position: 'relative',
-                      /* [改造 2026-09-19] 工种色条由「绝对定位的直角矩形」改为卡片左边框。
-                         原因：新拟物把卡片圆角提升到 20px，而 4px 宽的直角色条会被卡片
-                         裁切成上下断开的细弧，视觉上与卡片脱节。改用 border-left 后，
-                         色条会随卡片圆角自然收窄并融入卡片（CSS 边框的固有行为）。
-                         工种颜色属业务语义色，保持不变。 */
-                      borderLeft: `4px solid ${WORK_TYPE_HEX[staff.work_type] || token.colorBorder}`,
-                    }}
-                    styles={{ body: { padding: token.paddingMD } }}
-                  >
-                    <Row gutter={token.marginSM}>
-                      {/* 左侧头像 */}
-                      <Col span={12} style={{ height: 120 }}>
-                        <div style={{ borderRadius: token.borderRadius, overflow: 'hidden', height: 120, backgroundColor: token.colorFill }}>
-                          {photoUrl ? (
-                            <SafeImage src={staff.side_photo || staff.front_photo} alt={staff.name}
-                              style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
-                          ) : (
-                            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', height: '100%', color: token.colorWhite, fontSize: 28, fontWeight: 'bold' }}>
-                              {staff.name.charAt(0)}
-                            </div>
-                          )}
-                        </div>
-                      </Col>
-
-                      {/* 右侧信息 */}
-                      <Col span={12} style={{ height: 120, display: 'flex', flexDirection: 'column' }}>
-                        <Tag color={WORK_TYPE_COLOR[staff.work_type] || 'default'} style={{ marginBottom: token.marginXS, alignSelf: 'flex-start' }}>{WORK_TYPE_LABELS[staff.work_type] || staff.work_type}</Tag>
-                        <Text strong ellipsis style={{ display: 'block' }}>{staff.name}</Text>
-                        <Text type="secondary" style={{ fontSize: token.fontSizeSM }}>{staff.employee_id}</Text>
-                        {staff.department && (
-                          <Text type="secondary" ellipsis style={{ fontSize: token.fontSizeSM, display: 'block' }}>
-                            <TeamOutlined style={{ marginRight: 2 }} />{staff.department}
-                          </Text>
+                  <div className="person-card">
+                    <button
+                      type="button"
+                      className="person-card__body"
+                      /* [调整 2026-12-12] 点击卡片直接跳转完整资料页（原打开「简介」抽屉已下线） */
+                      onClick={() => navigate(`/staff/${staff.employee_id}`, { state: returnState })}
+                      aria-label={`查看 ${staff.name} 的完整资料`}
+                    >
+                      <div className="person-card__photo">
+                        {photo ? (
+                          <SafeImage
+                            src={photo}
+                            alt={staff.name}
+                            style={{ width: '100%', height: '100%', objectFit: 'cover' }}
+                          />
+                        ) : (
+                          <span className="person-card__initial">{staff.name.charAt(0)}</span>
                         )}
-                        {staff.title && <Text type="secondary" ellipsis style={{ fontSize: token.fontSizeSM, display: 'block' }}>{staff.title}</Text>}
-                      </Col>
-                    </Row>
+                      </div>
 
-                    {/* [新增 2026-09-11] 待审核变更提示（立即生效 + 追认审核）：
-                        卡片上显著提示「XX 未审核」，点击进入详情可就地追认/驳回 */}
+                      <div className="person-card__info">
+                        <span className="person-card__name">{staff.name}</span>
+                        <span className="person-card__type">
+                          <i
+                            className="person-card__dot"
+                            style={{ background: WORK_TYPE_HEX[staff.work_type] || 'var(--text-3)' }}
+                          />
+                          {WORK_TYPE_LABELS[staff.work_type] || staff.work_type}
+                        </span>
+                        <span className="person-card__id">{staff.employee_id}</span>
+                        {staff.department && (
+                          <span className="person-card__meta">{staff.department}</span>
+                        )}
+                        {staff.title && (
+                          <span className="person-card__meta">{staff.title}</span>
+                        )}
+                      </div>
+                    </button>
+
+                    {/* [新增 2026-09-11] 待审核变更提示：原文案保留，改为一行弱化文字 */}
                     {staff.pending_change && (
                       <Tooltip
                         title={`由 ${staff.pending_change.submitted_by_name || '本人'} 提交：${staff.pending_change.change_summary || ''}`}
                       >
-                        <Tag
-                          color={staff.pending_change.escalated ? 'red' : 'orange'}
-                          style={{ marginTop: token.marginMD, marginInlineEnd: 0 }}
-                        >
+                        <span className="person-card__pending">
                           {staff.pending_change.level_label}未审核
                           {staff.pending_change.changed_labels?.length
                             ? ` · ${staff.pending_change.changed_labels.join('、')}`
                             : ''}
-                        </Tag>
+                        </span>
                       </Tooltip>
                     )}
 
-                    <Button
-                      block
-                      style={{ marginTop: staff.pending_change ? token.marginXS : token.marginMD }}
-                      onClick={() => navigate(`/staff/${staff.employee_id}`, { state: { returnTo: location.pathname + location.search } })}
-                    >
-                      查看详情
-                    </Button>
-                  </Card>
+                    <div className="person-card__foot">
+                      {/* [调整 2026-12-12] 「简介」按钮删除（原抽屉预览一并下线），
+                          「完整资料」更名「查看详情」，与科室卡片口径一致 */}
+                      <Button
+                        type="text"
+                        size="small"
+                        onClick={() => navigate(`/staff/${staff.employee_id}`, { state: returnState })}
+                      >
+                        查看详情
+                      </Button>
+                    </div>
+                  </div>
                 </Col>
               );
             })}
           </Row>
 
-          {/* 分页 */}
           {total > PAGE_SIZE && (
-            <Flex justify="center" style={{ marginTop: token.marginLG }}>
+            <Flex justify="center" style={{ marginTop: 24 }}>
               <Pagination
                 current={page}
                 total={total}

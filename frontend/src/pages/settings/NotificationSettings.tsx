@@ -23,8 +23,8 @@
 
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
-  Alert, App, Button, Card, Checkbox, Drawer, Empty, Form, Input, Modal,
-  Radio, Select, Space, Switch, Tag, Tooltip, Typography, theme,
+  Alert, App, Button, Checkbox, Drawer, Form, Input, Modal,
+  Radio, Select, Space, Spin, Switch, Tag, Tooltip, Typography, theme,
 } from 'antd';
 import {
   BellOutlined, DeleteOutlined, PlusOutlined, SettingOutlined,
@@ -373,17 +373,21 @@ const NotificationSettings: React.FC = () => {
         <Text type="secondary">
           只展示需要发送系统站内信的事件。未配置的事件按系统默认行为执行；保存后立即生效，无需重启。
         </Text>
-        <Tag color={canEdit ? 'green' : 'default'} style={{ marginLeft: token.marginXS }}>
+        {/* [调整 2026-12-11] 可编辑/只读标签去色：模式提示不占状态色 */}
+        <Tag style={{ marginLeft: token.marginXS }}>
           {canEdit ? '可编辑' : '只读'}
         </Tag>
       </div>
 
+      {/* [调整 2026-12-11] Card → panel：加载 / 空态 / 事件卡统一为「白底 + 发丝线 + 栏头」面板 */}
       {loading ? (
-        <Card loading />
+        <section className="panel">
+          <div className="panel__empty panel__empty--compact"><Spin /></div>
+        </section>
       ) : events.length === 0 ? (
-        <Card>
-          <Empty description="暂无可配置的通知事件" />
-        </Card>
+        <section className="panel">
+          <div className="panel__empty panel__empty--compact">暂无可配置的通知事件</div>
+        </section>
       ) : (
         grouped.map(([moduleName, list]) => (
           <div key={moduleName} style={{ marginBottom: token.marginLG }}>
@@ -392,27 +396,26 @@ const NotificationSettings: React.FC = () => {
             </Text>
             <Space direction="vertical" size={token.marginSM} style={{ width: '100%' }}>
               {list.map((item) => (
-                <Card
-                  key={item.code}
-                  size="small"
-                  title={
+                <section className="panel" key={item.code}>
+                  <div className="panel__head">
                     <Space size={8} wrap>
                       <BellOutlined style={{ color: token.colorPrimary }} />
-                      <span>{item.label}</span>
+                      <span className="panel__title">{item.label}</span>
                       {!item.enabled && <Tag>已关闭</Tag>}
-                      {item.customized && <Tag color="blue">已自定义</Tag>}
+                      {/* [调整 2026-12-11] 「已自定义」去蓝色：分类标记不占状态色 */}
+                      {item.customized && <Tag>已自定义</Tag>}
                     </Space>
-                  }
-                  extra={
-                    <Switch
-                      size="small"
-                      checked={item.enabled}
-                      loading={savingCode === item.code}
-                      disabled={!canEdit}
-                      onChange={(next) => toggleEnabled(item, next)}
-                    />
-                  }
-                >
+                    <div className="panel__actions">
+                      <Switch
+                        size="small"
+                        checked={item.enabled}
+                        loading={savingCode === item.code}
+                        disabled={!canEdit}
+                        onChange={(next) => toggleEnabled(item, next)}
+                      />
+                    </div>
+                  </div>
+                  <div className="panel__body">
                   <Paragraph type="secondary" style={{ marginBottom: 4, fontSize: 13 }}>
                     {item.description}
                   </Paragraph>
@@ -437,7 +440,8 @@ const NotificationSettings: React.FC = () => {
                       </Text>
                     )}
                   </div>
-                </Card>
+                  </div>
+                </section>
               ))}
             </Space>
           </div>

@@ -51,7 +51,7 @@ const STYLES = {
   input: { marginTop: 4, width: '100%' } as React.CSSProperties,
   sectionTitle: { marginBottom: 12, paddingTop: 16, borderTop: '1px solid var(--line-softer)' } as React.CSSProperties,
   emptyText: { display: 'block' as const, textAlign: 'center' as const, padding: '16px 0' } as React.CSSProperties,
-  cardItem: { marginBottom: 12, background: 'var(--neu-page-bg)', position: 'relative' as const } as React.CSSProperties,
+  cardItem: { marginBottom: 12, background: 'var(--bg-page)', position: 'relative' as const } as React.CSSProperties,
   // [修复 2026-09-05] 补充缺失的 cardContent 样式（TS2339）：用于卡片内单个字段行（名称/简介等）
   cardContent: { marginBottom: 12 } as React.CSSProperties,
   gridImages: { display: 'grid' as const, gridTemplateColumns: 'repeat(auto-fill, minmax(180px, 1fr))', gap: 12 } as React.CSSProperties,
@@ -298,7 +298,7 @@ const DepartmentForm: React.FC = () => {
           <Text type="secondary" style={STYLES.label}>
             科室名称 {isRestricted ? <span style={{ color: 'var(--text-3)' }}>(仅管理员可修改)</span> : '*'}
           </Text>
-          <Input value={name} onChange={e => setName(e.target.value)} readOnly={isRestricted} placeholder={isRestricted ? '仅管理员可修改' : '请输入科室名称'} style={isRestricted ? { background: 'var(--neu-page-bg)', color: 'var(--text-3)' } : undefined} />
+          <Input value={name} onChange={e => setName(e.target.value)} readOnly={isRestricted} placeholder={isRestricted ? '仅管理员可修改' : '请输入科室名称'} style={isRestricted ? { background: 'var(--bg-page)', color: 'var(--text-3)' } : undefined} />
         </div>
         <div style={STYLES.formItem}>
           <Text type="secondary" style={STYLES.label}>

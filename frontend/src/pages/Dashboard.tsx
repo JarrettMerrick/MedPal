@@ -6,44 +6,45 @@
  * ============
  * 工作台仪表盘页面，登录后的默认首页。
  * 负责：
- * 1. 统计卡片（员工总数、个人信息）
- * 2. 公告栏（展示最新一条系统公告；与菜单「历史公告」同源，受公告开关统一控制）
- * 3. 30 秒轮询公告更新 + 页面可见性刷新
- * 
- * 改造说明（v1.1.0）：
- * - [改进] 手写 grid + card → Row/Col 栅格 + Card + Statistic 组件
- * - [改进] 手写按钮 → Button 组件
- * - [改进] 手写公告栏 → Card + Alert 样式优化
- * - RichTextEditor / DOMPurify 保留不变
- * - 业务逻辑不变：统计数据加载、公告轮询、权限判断
+ * 1. 关键指标条（员工总数 / 我的需求 / 需求各状态计数）
+ * 2. 我的需求队列（排期位置、状态、紧急度、日期）
+ * 3. 公告栏（展示最新一条系统公告；与菜单「历史公告」同源，受公告开关统一控制）
+ * 4. 30 秒轮询公告更新 + 页面可见性刷新
+ *
+ * [改造 2026-12-11] 版面重构（业务逻辑与数据请求完全未变）：
+ * - 三张等宽统计卡片 → 一行「指标条」（.metric-strip）：数字直接排开，
+ *   不再有卡片边框与图标，一屏能同时看到"有多少人、我有几件事、积压几何"；
+ * - 「个人信息」卡片 → 页面头部「我的资料」按钮（身份信息在顶栏用户菜单里已有）；
+ * - 「标识巡检」卡片 → 页面头部快捷按钮（它是一次动作，不是一个指标）；
+ * - 「需求概览」六格统计 → 并入指标条；「我的需求」因此获得整行宽度，一行一条更易扫读；
+ * - 公告栏由"卡片套边框"改为页面级区块（.section），标题、时间、正文三级；
+ * - 状态标签由彩底 Tag 改为文字 + 圆点，只有逾期/十分紧急才上色：
+ *   颜色必须说明问题，而不是给每一行都配一个色块。
  */
 
 import React, { useEffect, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
-import { Row, Col, Card, Statistic, Button, Typography, Spin, theme, Flex, Tag } from 'antd';
-import { TeamOutlined, UserOutlined, MobileOutlined } from '@ant-design/icons';
+import { Link, useNavigate } from 'react-router-dom';
+import { Button } from 'antd';
+import {
+  MobileOutlined, TeamOutlined, BankOutlined, ScheduleOutlined,
+  FolderOpenOutlined, TagsOutlined, NotificationOutlined, RightOutlined,
+} from '@ant-design/icons';
 import { useAuth } from '../contexts/AuthContext';
 import { getStaffList, getStaff } from '../api/staff';
-// [修复 2026-09-09] 统一富文本渲染容器：公告展示与编辑器预览、制度详情口径一致
 import RichTextContent from '../components/RichTextContent';
-// [新增 2026-09-08] 工作台新增标识巡检快捷卡片（权限与巡检页路由守卫一致）
-import { hasPermission, PERM_SIGNAGE_INSPECTION, PERM_TASK_VIEW } from '../utils/permissions';
-// [新增 2026-09-30] 协作需求卡片：我的任务（排期/状态/紧急度/预计完成）+ 品牌部概览
+import {
+  hasPermission, PERM_SIGNAGE_INSPECTION, PERM_TASK_VIEW,
+  PERM_SIGNAGE_VIEW, PERM_FILE_VIEW,
+} from '../utils/permissions';
 import { getTaskDashboard } from '../api/tasks';
-import { taskUrgency } from '../constants/taskFields';
+import { taskStatusLabel, taskUrgency } from '../constants/taskFields';
 import type { DesignTask, TaskOverview } from '../types/task';
 import PageContainer from '../components/PageContainer';
 import PageHeader from '../components/PageHeader';
-// [修复 2026-09-17] 功能开关：快捷卡片需与菜单同口径判断，
-// 避免「功能开关」关闭标识模块后，工作台仍残留「标识巡检」入口
 import { useFeatures } from '../contexts/FeaturesContext';
-// [新增 2026-10-21] 公告栏绑定系统公告：展示最近一次发布的公告
 import { getLatestAnnouncement } from '../api/announcements';
 import type { AnnouncementItem } from '../api/announcements';
 import { formatDateTime } from '../utils/time';
-
-const { Text } = Typography;
-const { useToken } = theme;
 
 interface Stats {
   totalStaff: number;
@@ -56,19 +57,43 @@ interface Stats {
  */
 const EMPTY_NOTICE_TEXT = '暂无公告';
 
+/** 概览中的主数字：标签在上、数值在下。
+ *  0 值一律弱化为次级文字色 —— 一屏里只有"真的有数"的指标才配得上黑色大字 */
+interface OverviewItemProps {
+  label: string;
+  value: string | number;
+  danger?: boolean;
+}
+
+const OverviewItem: React.FC<OverviewItemProps> = ({ label, value, danger }) => {
+  const isZero = value === 0 || value === '0';
+  const valueClass = danger
+    ? 'overview__value overview__value--danger'
+    : isZero
+      ? 'overview__value overview__value--zero'
+      : 'overview__value';
+
+  return (
+    <div className="overview__item">
+      <span className="overview__label">{label}</span>
+      <span className={valueClass}>{value}</span>
+    </div>
+  );
+};
+
 const Dashboard: React.FC = () => {
   const navigate = useNavigate();
   const { user } = useAuth();
-  // [修复 2026-09-17] 功能开关（单位级）：与左侧菜单同口径，开关关闭时隐藏对应快捷入口
+  // [修复 2026-09-17] 功能开关（单位级）：与左侧菜单同口径，开关关闭时隐藏对应区块
   const { isEnabled } = useFeatures();
-  const { token } = useToken();
   const [stats, setStats] = useState<Stats>({ totalStaff: 0 });
   const [statsLoading, setStatsLoading] = useState(true);
-  // [调整 2026-10-21] 公告栏改为展示「最近一次系统公告」（不再使用「数据同步说明」配置）
   const [latestAnnouncement, setLatestAnnouncement] = useState<AnnouncementItem | null>(null);
   const [profilePath, setProfilePath] = useState<string>('/profile');
-  // [新增 2026-09-30] 协作需求卡片数据（我的任务 + 品牌部概览）
   const [taskMine, setTaskMine] = useState<DesignTask[]>([]);
+  // [新增 2026-12-11] 我的需求总数：列表只取前若干条，指标条必须用后端给的总数，
+  // 否则会把"我有关联 8 件"显示成"5 件"
+  const [taskMineTotal, setTaskMineTotal] = useState(0);
   const [taskOverview, setTaskOverview] = useState<TaskOverview | null>(null);
   const [taskHint, setTaskHint] = useState<string>('');
   const [taskLoading, setTaskLoading] = useState(false);
@@ -80,6 +105,7 @@ const Dashboard: React.FC = () => {
     getTaskDashboard()
       .then((data) => {
         setTaskMine(data.mine.items || []);
+        setTaskMineTotal(data.mine.total ?? (data.mine.items?.length || 0));
         setTaskOverview(data.overview);
         setTaskHint(data.estimate_hint || '');
       })
@@ -89,7 +115,6 @@ const Dashboard: React.FC = () => {
   }, [user]);
 
   // [调整 2026-10-21] 公告开关（单位级）：关闭时公告栏一并隐藏，与菜单「历史公告」同口径。
-  // 开关状态是异步拉取的，因此作为依赖：由默认「启用」变为「停用」时立即清空并停止轮询。
   const announcementEnabled = isEnabled('announcement');
 
   useEffect(() => {
@@ -136,7 +161,6 @@ const Dashboard: React.FC = () => {
     if (!user?.employee_id) return;
     // [改进] 优先使用后端返回的 has_staff_record 判断是否有员工记录，避免对无员工记录的
     // 账号（如纯管理员 admin）发起 getStaff 探测请求造成无害 404 噪音。
-    // 仅当后端未返回该字段（has_staff_record === undefined，旧后端）时，回退到原探测逻辑。
     if (user.has_staff_record !== undefined) {
       setProfilePath(user.has_staff_record ? `/staff/view/${user.employee_id}` : '/profile');
       return;
@@ -149,254 +173,225 @@ const Dashboard: React.FC = () => {
     }
   };
 
-  /** 获取角色中文名称 */
-  const getRoleName = (role: string) => {
-    const roleMap: Record<string, string> = {
-      admin_manager: '超级管理员',
-      dept_manager: '科室管理员',
-      employee: '员工',
-    };
-    return roleMap[role] || role;
-  };
+  const tasksVisible = isEnabled('tasks') && hasPermission(user, PERM_TASK_VIEW);
+  const signageVisible = isEnabled('signage') && hasPermission(user, PERM_SIGNAGE_INSPECTION);
+
+  /**
+   * [新增 2026-12-11] 常用入口：右栏的快捷启动区。
+   * 门禁与左侧菜单严格同口径（同样的 feature 开关 + 权限点），
+   * 没有权限的入口不渲染，绝不产生点了之后 403 的死链。
+   */
+  const quickLinks = [
+    { path: '/staff', label: '人员介绍', icon: <TeamOutlined />, visible: true },
+    { path: '/departments', label: '科室介绍', icon: <BankOutlined />, visible: true },
+    { path: '/tasks', label: '协作需求', icon: <ScheduleOutlined />, visible: tasksVisible },
+    {
+      path: '/design-files',
+      label: '文件管理',
+      icon: <FolderOpenOutlined />,
+      visible: isEnabled('file') && hasPermission(user, PERM_FILE_VIEW),
+    },
+    {
+      path: '/signages',
+      label: '标识查询',
+      icon: <TagsOutlined />,
+      visible: isEnabled('signage') && hasPermission(user, PERM_SIGNAGE_VIEW),
+    },
+    {
+      path: '/announcements',
+      label: '历史公告',
+      icon: <NotificationOutlined />,
+      visible: isEnabled('announcement'),
+    },
+  ].filter((item) => item.visible);
+
+  /** 日期只显示到日，避免一行里出现两次时分秒 */
+  const dayOf = (value?: string | null) => (value ? value.slice(0, 10) : '');
 
   return (
     <PageContainer>
-      {/* 欢迎区 */}
-      <PageHeader title="工作台" />
-
-      {/*
-        统计卡片（[改进 2026-09-10]）
-        - 调整到公告栏**上方**，进入工作台先看到关键数据与快捷入口；
-        - 三张卡片等高：Col 设为 flex 容器、Card 用 flex:1 撑满，
-          使高度统一由最高的一张决定，不再出现参差不齐；
-        - 数值字号统一为 fontSizeHeading3（原先"员工总数"用默认 24px，明显小于另两张）。
-      */}
-      <Row gutter={[token.marginMD, token.marginMD]} style={{ marginBottom: token.marginLG }}>
-        {/* 员工总数 */}
-        <Col xs={24} md={12} lg={8} style={{ display: 'flex' }}>
-          <Card
-            hoverable
-            onClick={() => navigate('/staff')}
-            style={{ cursor: 'pointer', flex: 1 }}
-          >
-            {statsLoading ? (
-              <Flex justify="center" style={{ padding: token.paddingMD }}><Spin /></Flex>
-            ) : (
-              <Statistic
-                title="员工总数"
-                value={stats.totalStaff}
-                prefix={<TeamOutlined />}
-                valueStyle={{ color: token.colorPrimary, fontSize: token.fontSizeHeading3 }}
-              />
+      <PageHeader
+        title="工作面板"
+        extra={(
+          <div className="section__actions">
+            {signageVisible && (
+              <Button icon={<MobileOutlined />} onClick={() => navigate('/signage-mobile')}>
+                标识巡检
+              </Button>
             )}
-          </Card>
-        </Col>
-
-        {/* 个人信息 */}
-        <Col xs={24} md={12} lg={8} style={{ display: 'flex' }}>
-          <Card
-            hoverable
-            onClick={() => navigate(profilePath)}
-            style={{ cursor: 'pointer', flex: 1 }}
-          >
-            <Statistic
-              title="个人信息"
-              value={user?.name || '--'}
-              prefix={<UserOutlined />}
-              valueStyle={{ color: token.purple6, fontSize: token.fontSizeHeading3 }}
-            />
-            {user?.employee_id && (
-              <Text type="secondary" style={{ fontSize: token.fontSizeSM, display: 'block', marginTop: token.marginXS }}>
-                {user.employee_id} · {getRoleName(user.role)}
-              </Text>
-            )}
-          </Card>
-        </Col>
-
-        {/*
-          [新增 2026-09-08] 标识巡检快捷卡片：点击进入标识巡检页。
-          [修复 2026-09-17] 显示条件与左侧菜单保持一致：
-            ① 单位级「标识平面与标识设置」开关启用（原实现漏判 → 开关关闭后卡片仍显示）；
-            ② 该账号拥有标识巡检权限。
-        */}
-        {isEnabled('signage') && hasPermission(user, PERM_SIGNAGE_INSPECTION) && (
-          <Col xs={24} md={12} lg={8} style={{ display: 'flex' }}>
-            <Card
-              hoverable
-              onClick={() => navigate('/signage-mobile')}
-              style={{ cursor: 'pointer', flex: 1 }}
-            >
-              <Statistic
-                title="标识巡检"
-                value="快捷进入"
-                prefix={<MobileOutlined />}
-                valueStyle={{ color: token.colorPrimary, fontSize: token.fontSizeHeading3 }}
-              />
-              <Text type="secondary" style={{ fontSize: token.fontSizeSM, display: 'block', marginTop: token.marginXS }}>
-                扫码/输入标识编号，提交巡检结果与现场照片
-              </Text>
-            </Card>
-          </Col>
+            <Button onClick={() => navigate(profilePath)}>我的资料</Button>
+          </div>
         )}
-      </Row>
+      />
 
-      {/*
-        [新增 2026-09-30] 协作需求卡片：
-        - 「我的需求」：按排期顺序展示前 5 条（排期位置 / 状态 / 紧急度 / 需求时间），
-          点击进入任务详情；预计完成日期标注「系统估算」，实际以采购与安装进度为准；
-        - 「需求概览」：仅品牌部（拥有任一任务管理权限）可见的计数卡片。
-        与左侧菜单同口径：单位级开关启用 + 拥有 task.view 权限才渲染。
-      */}
-      {isEnabled('tasks') && hasPermission(user, PERM_TASK_VIEW) && (
-        <Row gutter={[token.marginMD, token.marginMD]} style={{ marginBottom: token.marginLG }}>
-          {/* [调整 2026-10-05] 卡片宽度重新分配：任务列表是主体，给足宽度（16/24）；
-              概览只有 6 个计数，窄栏（8/24）内改为 2 列 × 3 行，避免数字被挤换行。 */}
-          <Col xs={24} lg={taskOverview ? 16 : 24} style={{ display: 'flex' }}>
-            <Card
-              title="我的需求"
-              style={{ flex: 1 }}
-              loading={taskLoading}
-              extra={<Button type="link" size="small" onClick={() => navigate('/tasks')}>全部需求</Button>}
-            >
-              {taskMine.length === 0 ? (
-                <Text type="secondary">暂无与我关联的需求</Text>
-              ) : (
-                <Flex vertical gap={2}>
-                  {taskMine.map((item) => (
-                    /* [调整 2026-10-05] 每条任务压成**一行**：
-                       左侧「排期标签 + 标题」，右侧「紧急度/逾期/需求时间/预计完成」。
-                       - 去掉 OA 单号（需求：仅显示标题），单号改为标题悬停提示里可见；
-                       - wrap={false} + 标题 flex:1 + minWidth:0 + ellipsis：
-                         空间不足时先压缩标题（省略号），右侧信息永不换行、也不被压缩，
-                         保证每行高度一致、视觉整齐。 */
-                    <Flex
+      {/* 概览：四个主数字 + 一行次要统计（不再通栏铺满 8 个 0） */}
+      <section className="panel">
+        <div className="panel__body">
+          <div className="overview">
+            <div className="overview__group">
+              <OverviewItem label="员工总数" value={statsLoading ? '—' : stats.totalStaff} />
+            </div>
+            {tasksVisible && (
+              <div className="overview__group">
+                <OverviewItem label="我的需求" value={taskMineTotal} />
+                {taskOverview && (
+                  <>
+                    <OverviewItem label="未完成合计" value={taskOverview.open_total} />
+                    <OverviewItem
+                      label="已逾期"
+                      value={taskOverview.overdue}
+                      danger={taskOverview.overdue > 0}
+                    />
+                  </>
+                )}
+              </div>
+            )}
+            {tasksVisible && taskOverview && (
+              <p className="overview__hint">
+                排队中 {taskOverview.queued} · 进行中 {taskOverview.active} · 采购中 {taskOverview.purchasing}
+                {' · '}
+                <span className={taskOverview.critical > 0 ? 'queue__flag' : undefined}>
+                  十分紧急 {taskOverview.critical}
+                </span>
+              </p>
+            )}
+          </div>
+        </div>
+      </section>
+
+      {/* 两栏：左「我的需求」主体，右「常用入口」；公告独立放在整页最下方 */}
+      <div className={tasksVisible ? 'dash-grid' : undefined}>
+        {tasksVisible && (
+          <section className="panel">
+            <div className="panel__head panel__head--tall">
+              <div className="panel__heading">
+                <span className="panel__title panel__title--lg">我的需求</span>
+                <span className="panel__meta">
+                  {taskMineTotal} 条未完成
+                  {taskOverview && taskOverview.overdue > 0 && ` · ${taskOverview.overdue} 条已逾期`}
+                </span>
+              </div>
+              <div className="panel__actions">
+                {taskOverview && (
+                  <Button type="link" size="small" onClick={() => navigate('/tasks/report')}>月度汇总</Button>
+                )}
+              </div>
+            </div>
+
+            {taskLoading ? (
+              <div className="panel__empty">加载中…</div>
+            ) : taskMine.length === 0 ? (
+              <div className="panel__empty">
+                <span>暂无与我关联的需求</span>
+                <span className="panel__empty-sub">
+                  提交协作需求后，这里会显示排队位置与预计完成时间
+                </span>
+                <Button
+                  type="primary"
+                  style={{ marginTop: 16 }}
+                  onClick={() => navigate('/tasks')}
+                >
+                  查看全部需求
+                </Button>
+              </div>
+            ) : (
+              <div className="queue">
+                {taskMine.map((item) => {
+                  const urgency = taskUrgency(item.urgency);
+                  const urgencyClass = item.urgency === 'critical'
+                    ? 'queue__flag'
+                    : 'queue__flag--warn';
+                  return (
+                    <button
                       key={item.id}
-                      justify="space-between"
-                      align="center"
-                      gap={8}
-                      wrap={false}
-                      style={{ cursor: 'pointer', minWidth: 0, padding: '3px 0' }}
+                      type="button"
+                      className="queue__row"
+                      title={`${item.oa_no} · ${item.title}`}
                       onClick={() => navigate(`/tasks/${item.id}`)}
                     >
-                      <Flex align="center" gap={6} style={{ flex: '1 1 auto', minWidth: 0, overflow: 'hidden' }}>
-                        <Tag
-                          color={item.seq === 1 ? 'red' : item.seq && item.seq <= 3 ? 'orange' : 'default'}
-                          style={{ flex: '0 0 auto', marginInlineEnd: 0 }}
-                        >
-                          {item.seq ? `第 ${item.seq} 位` : item.status_label}
-                        </Tag>
-                        <Text
-                          strong
-                          ellipsis={{ tooltip: `${item.oa_no} · ${item.title}` }}
-                          style={{ minWidth: 0 }}
-                        >
-                          {item.title}
-                        </Text>
-                      </Flex>
-                      <Flex align="center" gap={4} style={{ flex: '0 0 auto', whiteSpace: 'nowrap' }}>
-                        <Tag color={taskUrgency(item.urgency).color} style={{ marginInlineEnd: 0 }}>
-                          {taskUrgency(item.urgency).label}
-                        </Tag>
-                        {item.is_overdue && <Tag color="red" style={{ marginInlineEnd: 0 }}>已逾期</Tag>}
-                        {item.demand_date && (
-                          <Text type="secondary" style={{ fontSize: 12, whiteSpace: 'nowrap' }}>
-                            需求 {item.demand_date.slice(0, 10)}
-                          </Text>
+                      <span className={`queue__seq${item.seq ? '' : ' queue__seq--plain'}`}>
+                        {item.seq ? `#${String(item.seq).padStart(2, '0')}` : '—'}
+                      </span>
+                      <span className="queue__title">{item.title}</span>
+                      <span className="queue__meta">
+                        {/* 只有逾期与紧急才用颜色；普通与常态是中性文字 */}
+                        {item.is_overdue && <span className="queue__flag">已逾期</span>}
+                        {item.urgency && item.urgency !== 'normal' && (
+                          <span className={urgencyClass}>{urgency.label}</span>
                         )}
+                        <span>{item.status_label || taskStatusLabel(item.status)}</span>
+                        {item.demand_date && <span>需求 {dayOf(item.demand_date)}</span>}
                         {item.estimated_finish_date && (
-                          <Text type="secondary" style={{ fontSize: 12, whiteSpace: 'nowrap' }}>
-                            {item.estimated ? '预计' : '计划'} {item.estimated_finish_date.slice(0, 10)}
-                            {item.estimated ? '（估算）' : ''}
-                          </Text>
+                          <span>
+                            {item.estimated ? '预计' : '计划'} {dayOf(item.estimated_finish_date)}
+                          </span>
                         )}
-                      </Flex>
-                    </Flex>
-                  ))}
-                  {taskHint && (
-                    <Text
-                      type="secondary"
-                      style={{ fontSize: 11, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}
-                      ellipsis={{ tooltip: `预计完成日期依据：${taskHint}；实际以采购与安装进度为准` }}
-                    >
-                      预计完成日期依据：{taskHint}；实际以采购与安装进度为准
-                    </Text>
-                  )}
-                </Flex>
-              )}
-            </Card>
-          </Col>
-          {taskOverview && (
-            <Col xs={24} lg={8} style={{ display: 'flex' }}>
-              <Card
-                title="需求概览"
-                style={{ flex: 1 }}
-                extra={<Button type="link" size="small" onClick={() => navigate('/tasks/report')}>月度汇总</Button>}
-              >
-                <Row gutter={[8, 8]}>
-                  <Col span={12}><Statistic title="排队中" value={taskOverview.queued} /></Col>
-                  <Col span={12}><Statistic title="进行中" value={taskOverview.active} /></Col>
-                  <Col span={12}><Statistic title="采购中" value={taskOverview.purchasing} /></Col>
-                  <Col span={12}><Statistic title="十分紧急" value={taskOverview.critical} valueStyle={{ color: '#cf1322' }} /></Col>
-                  <Col span={12}><Statistic title="已逾期" value={taskOverview.overdue} valueStyle={{ color: '#cf1322' }} /></Col>
-                  <Col span={12}><Statistic title="未完成合计" value={taskOverview.open_total} /></Col>
-                </Row>
-              </Card>
-            </Col>
-          )}
-        </Row>
-      )}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            )}
 
-      {/*
-        公告栏（[改进 2026-09-10] 调整到统计卡片**下方**：
-        进入工作台优先呈现关键数据与快捷入口，公告作为补充信息置后）
+            {/* 估算口径只在"确有需求"时才有意义，无需求时不占行 */}
+            {taskHint && taskMine.length > 0 && (
+              <div className="panel__foot">
+                预计完成日期依据：{taskHint}；实际以采购与安装进度为准
+              </div>
+            )}
+          </section>
+        )}
 
-        [调整 2026-10-21] 与系统公告绑定：
-        - 展示**最近一次**发布的系统公告（标题 / 发布时间 / 正文），不再使用「数据同步说明」配置；
-        - 受公告开关统一控制：关闭时公告栏与菜单「历史公告」一并隐藏；
-        - 「查看全部」跳转到历史公告页（未读同样加粗）。
-      */}
-      {announcementEnabled && (
-      <Card style={{ marginBottom: token.marginLG }}>
-        {/* 公告栏内容块 */}
-        <div
-          style={{
-            marginTop: token.marginMD,
-            padding: `${token.paddingMD}px ${token.paddingLG}px`,
-            border: `1px solid ${token.colorBorderSecondary}`,
-            borderRadius: token.borderRadiusLG,
-          }}
-        >
-          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', width: '100%' }}>
-            <Text strong style={{ fontSize: token.fontSizeLG }}>公告栏</Text>
-            <Button
-              type="link"
-              size="small"
-              onClick={() => navigate('/announcements')}
-            >
-              查看全部
-            </Button>
+        {/* 常用入口：右栏快捷启动，门禁与左侧菜单同口径 */}
+        <section className="panel">
+          <div className="panel__head">
+            <span className="panel__title">常用入口</span>
           </div>
+          <div className="quick-list">
+            {quickLinks.map((item) => (
+              <Link key={item.path} to={item.path} className="quick-list__item">
+                <span className="quick-list__icon">{item.icon}</span>
+                <span>{item.label}</span>
+                <span className="quick-list__arrow"><RightOutlined /></span>
+              </Link>
+            ))}
+          </div>
+        </section>
+      </div>
+
+      {/* 公告：整页最下方，全宽 */}
+      {announcementEnabled && (
+        <section className="panel">
+          <div className="panel__head">
+            <span className="panel__title">公告</span>
+            <div className="panel__actions">
+              <Button type="link" size="small" onClick={() => navigate('/announcements')}>查看全部</Button>
+            </div>
+          </div>
+
           {latestAnnouncement ? (
-            <>
-              <div style={{ display: 'flex', alignItems: 'baseline', gap: 8, flexWrap: 'wrap', marginTop: 4 }}>
-                <Text strong>{latestAnnouncement.title}</Text>
-                <Text type="secondary" style={{ fontSize: 12 }}>
+            <div className="panel__body">
+              <div style={{ display: 'flex', alignItems: 'baseline', gap: 10, flexWrap: 'wrap', marginBottom: 8 }}>
+                <span style={{ fontSize: 14, fontWeight: 500, color: 'var(--text-1)' }}>
+                  {latestAnnouncement.title}
+                </span>
+                <span style={{ fontSize: 12, color: 'var(--text-3)' }}>
                   {formatDateTime(latestAnnouncement.published_at)}
-                </Text>
+                </span>
               </div>
               <RichTextContent
                 html={latestAnnouncement.content || ''}
-                style={{ fontSize: token.fontSizeSM, lineHeight: 1.6, color: token.colorText, marginTop: 4 }}
+                className="section__prose"
+                style={{ fontSize: 13, lineHeight: 1.75, color: 'var(--text-2)' }}
               />
-            </>
+            </div>
           ) : (
-            <RichTextContent
-              html={EMPTY_NOTICE_TEXT}
-              style={{ fontSize: token.fontSizeSM, lineHeight: 1.6, color: token.colorTextSecondary, marginTop: 4 }}
-            />
+            <div className="panel__empty panel__empty--compact">
+              <span>{EMPTY_NOTICE_TEXT}</span>
+              <span className="panel__empty-sub">管理员发布公告后，这里会显示最新一条</span>
+            </div>
           )}
-        </div>
-      </Card>
+        </section>
       )}
     </PageContainer>
   );

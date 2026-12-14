@@ -14,12 +14,15 @@ import type { SignageCategory, Supplier } from '../../api/signage-settings';
 // [新增 2026-09-08] 标识所属科室下拉数据源
 import { getAllDepartments } from '../../api/departments';
 import dayjs from 'dayjs';
-import { DeleteOutlined, EyeOutlined, LeftOutlined } from '@ant-design/icons';
+import { DeleteOutlined, EyeOutlined } from '@ant-design/icons';
 import { getOriginalUrl } from '../../utils/imageUtils';
 // [调整 2026-09-17] 楼层文本统一走 utils/floor（楼层号已为 F3/B1 字母编号）
 import { floorLabel } from '../../utils/floor';
 // [新增 2026-09-17] 标准设计文件选择器：从文件库搜索并引用标准设计文件（引用共享）
 import StandardFilePicker from '../files/components/StandardFilePicker';
+// [调整 2026-12-11] 页面骨架统一走 PageContainer / PageHeader（与其它页面同节奏）
+import PageContainer from '../../components/PageContainer';
+import PageHeader from '../../components/PageHeader';
 import type { StandardFileOption } from '../../api/designFiles';
 // [新增 2026-09-17] 删除标识的权限判断（signage.delete）
 import { hasPermission, PERM_SIGNAGE_DELETE, PERM_FILE_VIEW } from '../../utils/permissions';
@@ -35,33 +38,7 @@ const { TextArea } = Input;
 
 // [修复 2026-09-04] 内联样式定义
 const styles = {
-  container: {
-    maxWidth: 920,
-    margin: '0 auto',
-    padding: '0 16px',
-  },
-  formCard: {
-    background: 'var(--neu-bg)',
-    border: '1px solid var(--line-soft)',
-    borderRadius: 12,
-    padding: '14px 16px',
-    marginBottom: 12,
-  },
-  sectionHeader: {
-    display: 'flex',
-    alignItems: 'center',
-    gap: 8,
-    fontSize: 13.5,
-    fontWeight: 600,
-    marginBottom: 12,
-  },
-  sectionIndicator: {
-    width: 4,
-    height: 14,
-    background: 'var(--accent)',
-    borderRadius: 2,
-    display: 'inline-block',
-  },
+  // [调整 2026-12-11] 容器/分区卡片/页头/按钮样式移除：布局已改由 PageContainer / PageHeader / .panel 承担
   formLabel: {
     fontSize: 12,
     color: 'var(--text-2)',
@@ -74,49 +51,6 @@ const styles = {
     fontSize: 12,
     color: 'var(--text-placeholder)',
   },
-  headerBar: {
-    display: 'flex',
-    flexWrap: 'wrap' as const,
-    alignItems: 'center',
-    gap: 12,
-    padding: '12px 16px',
-    background: 'var(--neu-bg)',
-    border: '1px solid var(--line-soft)',
-    borderRadius: 12,
-    marginBottom: 12,
-  },
-  statusBadge: {
-    padding: '2px 10px',
-    background: 'var(--ok-soft)',
-    color: 'var(--ok)',
-    borderRadius: 20,
-    fontSize: 12,
-  },
-  saveButton: {
-    background: 'var(--accent)',
-    borderColor: 'var(--accent)',
-    borderRadius: 8,
-    padding: '8px 18px',
-    height: 'auto',
-  },
-  cancelButton: {
-    border: '1px solid var(--line-soft)',
-    borderRadius: 8,
-    padding: '8px 18px',
-    height: 'auto',
-  },
-  footerBar: {
-    display: 'flex',
-    flexWrap: 'wrap' as const,
-    alignItems: 'center',
-    justifyContent: 'flex-end',
-    gap: 10,
-    padding: '12px 16px',
-    background: 'var(--neu-bg)',
-    border: '1px solid var(--line-soft)',
-    borderRadius: 12,
-  },
-
   uploadArea: {
     border: '1px dashed var(--line-soft)',
     borderRadius: 10,
@@ -126,7 +60,7 @@ const styles = {
   uploadBox: {
     height: 64,
     border: '1px solid var(--line-soft)',
-    background: 'var(--neu-bg)',
+    background: 'var(--bg-surface)',
     borderRadius: 8,
     display: 'flex',
     alignItems: 'center',
@@ -136,12 +70,12 @@ const styles = {
   },
   formInput: {
     height: 34,
-    background: 'var(--neu-bg)',
+    background: 'var(--bg-surface)',
     borderColor: 'var(--line-soft)',
   },
   dashedInput: {
     height: 34,
-    background: 'var(--neu-bg)',
+    background: 'var(--bg-surface)',
     borderColor: 'var(--line-soft)',
     borderStyle: 'dashed',
   },
@@ -561,71 +495,79 @@ const SignageForm: React.FC<SignageFormProps> = ({ recordHistory = false }) => {
 
   // [修复 2026-09-04] 根据参考页面重新设计的表单布局
   return (
-    <div style={styles.container}>
-      {/* 头部操作栏 */}
-      <div style={styles.headerBar}>
-        <div 
-          style={{ fontSize: 14.5, fontWeight: 600, cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 8 }}
-          onClick={() => navigate('/signages')}
-        >
-          <LeftOutlined /> 返回标识列表
-        </div>
-        <div style={{ flex: '1 1 40px', minWidth: 0 }}></div>
-        <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 12.5, color: 'var(--text-2)' }}>
-          状态
-          <span style={styles.statusBadge}>
-            {/* [修正 2026-09-21 / Q-8] 改用统一的 getSignageStatusLabel：
-                原写法 `|| '正常'` 会把未知状态悄悄显示成「正常」，掩盖数据异常；
-                现在取不到时回显原值，异常可见。 */}
-            {getSignageStatusLabel(currentStatus)}
-          </span>
-
-        </div>
-        {/* [新增 2026-09-09] 版本更新模式提示：此入口保存的修改才会写入历史版本 */}
-        {recordHistory && (
-          <span style={{
-            fontSize: 12,
-            color: 'var(--warn)',
-            background: 'var(--warn-soft)',
-            border: '1px solid var(--warn)',
-            borderRadius: 6,
-            padding: '4px 10px',
-          }}>
-            版本更新模式：保存后本次修改将记录到历史版本
-          </span>
+    <PageContainer maxWidth={920}>
+      {/* [调整 2026-12-11] 头部操作栏 → 统一 PageHeader（返回 + 标题 + 右侧操作区）；
+          状态由彩色胶囊改为圆点+文字，仅异常状态上色 */}
+      <PageHeader
+        title={isEdit ? (recordHistory ? '版本更新' : '编辑标识') : '新建标识'}
+        onBack={() => navigate('/signages')}
+        extra={(
+          <>
+            <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 12.5, color: 'var(--text-2)' }}>
+              状态
+              <span className="person-card__type">
+                {/* [修正 2026-09-21 / Q-8] 改用统一的 getSignageStatusLabel：
+                    原写法 `|| '正常'` 会把未知状态悄悄显示成「正常」，掩盖数据异常；
+                    现在取不到时回显原值，异常可见。 */}
+                <i
+                  className="person-card__dot"
+                  style={{
+                    background: currentStatus === 'severely_damaged'
+                      ? 'var(--danger)'
+                      : (currentStatus === 'normal' || currentStatus === 'removed')
+                        ? 'var(--text-3)'
+                        : 'var(--warn)',
+                  }}
+                />
+                {getSignageStatusLabel(currentStatus)}
+              </span>
+            </span>
+            {/* [新增 2026-09-09] 版本更新模式提示：此入口保存的修改才会写入历史版本 */}
+            {recordHistory && (
+              <span style={{
+                fontSize: 12,
+                color: 'var(--warn)',
+                background: 'var(--warn-soft)',
+                borderRadius: 6,
+                padding: '4px 10px',
+              }}>
+                版本更新模式：保存后本次修改将记录到历史版本
+              </span>
+            )}
+            {/* [新增 2026-09-17] 删除标识：入口由标识列表移入编辑页。
+                仅编辑既有标识时提供，需 signage.delete 权限；版本更新模式不提供删除。 */}
+            {isEdit && !recordHistory && hasPermission(user, PERM_SIGNAGE_DELETE) && (
+              <Popconfirm
+                title="确认删除该标识？"
+                description="删除后不可恢复，该标识的照片、平面点位等关联数据会一并清理。"
+                okText="确认删除"
+                cancelText="取消"
+                okButtonProps={{ danger: true, loading: deleting }}
+                onConfirm={handleDelete}
+              >
+                <Button danger icon={<DeleteOutlined />} loading={deleting}>删除标识</Button>
+              </Popconfirm>
+            )}
+            <Button
+              type="primary"
+              onClick={() => form.submit()}
+              loading={loading}
+            >
+              {isEdit ? (recordHistory ? '保存版本更新' : '保存修改') : '创建标识'}
+            </Button>
+          </>
         )}
-        {/* [新增 2026-09-17] 删除标识：入口由标识列表移入编辑页。
-            仅编辑既有标识时提供，需 signage.delete 权限；版本更新模式不提供删除。 */}
-        {isEdit && !recordHistory && hasPermission(user, PERM_SIGNAGE_DELETE) && (
-          <Popconfirm
-            title="确认删除该标识？"
-            description="删除后不可恢复，该标识的照片、平面点位等关联数据会一并清理。"
-            okText="确认删除"
-            cancelText="取消"
-            okButtonProps={{ danger: true, loading: deleting }}
-            onConfirm={handleDelete}
-          >
-            <Button danger icon={<DeleteOutlined />} loading={deleting}>删除标识</Button>
-          </Popconfirm>
-        )}
-        <Button
-          type="primary"
-          onClick={() => form.submit()}
-          loading={loading}
-          style={styles.saveButton}
-        >
-          {isEdit ? (recordHistory ? '保存版本更新' : '保存修改') : '创建标识'}
-        </Button>
-      </div>
+      />
 
       <Form form={form} layout="vertical" onFinish={handleSubmit}
         initialValues={{ status: 'normal', category_type: '标识标牌', validity_type: 'long_term' }}>
         
         {/* 基本信息 */}
-        <div style={styles.formCard}>
-          <div style={styles.sectionHeader}>
-            <span style={styles.sectionIndicator}></span> 基本信息
+        <section className="panel">
+          <div className="panel__head">
+            <span className="panel__title">基本信息</span>
           </div>
+          <div className="panel__body">
 
           
           <Row gutter={16} style={{ marginBottom: 16 }}>
@@ -691,7 +633,7 @@ const SignageForm: React.FC<SignageFormProps> = ({ recordHistory = false }) => {
                 })]}
               >
                 <DatePicker
-                  style={{ width: '100%', height: 34, background: 'var(--neu-bg)', borderStyle: 'dashed' }}
+                  style={{ width: '100%', height: 34, background: 'var(--bg-surface)', borderStyle: 'dashed' }}
                   placeholder={validityType === 'temporary' ? '请选择有效期限' : '长期标识无需选择'}
                   disabled={validityType !== 'temporary'}
                 />
@@ -721,13 +663,15 @@ const SignageForm: React.FC<SignageFormProps> = ({ recordHistory = false }) => {
             </Form.Item>
 
           </div>
-        </div>
+          </div>
+        </section>
 
         {/* 物理规格 */}
-        <div style={styles.formCard}>
-          <div style={styles.sectionHeader}>
-            <span style={styles.sectionIndicator}></span> 物理规格
+        <section className="panel">
+          <div className="panel__head">
+            <span className="panel__title">物理规格</span>
           </div>
+          <div className="panel__body">
           
           <Row gutter={16}>
             <Col xs={24} sm={12}>
@@ -754,13 +698,15 @@ const SignageForm: React.FC<SignageFormProps> = ({ recordHistory = false }) => {
               </Form.Item>
             </Col>
           </Row>
-        </div>
+          </div>
+        </section>
 
         {/* 位置信息 */}
-        <div style={styles.formCard}>
-          <div style={styles.sectionHeader}>
-            <span style={styles.sectionIndicator}></span> 位置信息
+        <section className="panel">
+          <div className="panel__head">
+            <span className="panel__title">位置信息</span>
           </div>
+          <div className="panel__body">
           
           <Row gutter={16} style={{ marginBottom: 16 }}>
             {/* [调整 2026-10-24] 移除「所属区域」字段：位置信息只保留 院区 / 楼栋 / 楼层 / 区域（选填） */}
@@ -906,12 +852,13 @@ const SignageForm: React.FC<SignageFormProps> = ({ recordHistory = false }) => {
               <TextArea 
                 rows={2} 
                 placeholder="如：门诊前立柱旁" 
-                style={{ background: 'var(--neu-bg)', borderColor: 'var(--line-soft)' }} 
+                style={{ background: 'var(--bg-surface)', borderColor: 'var(--line-soft)' }} 
               />
             </Form.Item>
             <div style={styles.helpText}>示例：门诊前立柱旁</div>
           </div>
-        </div>
+          </div>
+        </section>
 
         {/* [调整 2026-10-24] 移除「显示文本」区块（中文文本 / 英文文本）：
             新增标识不再人工录入牌面文字。表单不再注册这两个字段，
@@ -919,10 +866,11 @@ const SignageForm: React.FC<SignageFormProps> = ({ recordHistory = false }) => {
             详情页仍可查看已有文本（含采集端导入的文字）。 */}
 
         {/* 安装信息 */}
-        <div style={styles.formCard}>
-          <div style={styles.sectionHeader}>
-            <span style={styles.sectionIndicator}></span> 安装信息
+        <section className="panel">
+          <div className="panel__head">
+            <span className="panel__title">安装信息</span>
           </div>
+          <div className="panel__body">
           
           <Row gutter={16}>
             <Col xs={24} sm={12} md={6}>
@@ -930,7 +878,7 @@ const SignageForm: React.FC<SignageFormProps> = ({ recordHistory = false }) => {
               <div style={styles.formLabel}>安装日期 <span style={styles.optionalMark}>（选填）</span></div>
               <Form.Item name="install_date" noStyle>
                 <DatePicker 
-                  style={{ width: '100%', height: 34, background: 'var(--neu-bg)' }} 
+                  style={{ width: '100%', height: 34, background: 'var(--bg-surface)' }} 
                   placeholder="选择安装日期"
                   onChange={(date) => {
                     if (date) {
@@ -945,7 +893,7 @@ const SignageForm: React.FC<SignageFormProps> = ({ recordHistory = false }) => {
             <Col xs={24} sm={12} md={6}>
               <div style={styles.formLabel}>质保到期日 <span style={styles.optionalMark}>（自动计算）</span></div>
               <Form.Item name="warranty_expire" noStyle>
-                <DatePicker style={{ width: '100%', height: 34, background: 'var(--neu-bg)', borderStyle: 'dashed' }} placeholder="选择质保到期日" />
+                <DatePicker style={{ width: '100%', height: 34, background: 'var(--bg-surface)', borderStyle: 'dashed' }} placeholder="选择质保到期日" />
               </Form.Item>
               <div style={styles.helpText}>默认安装日期 + 365天，可手动修改</div>
             </Col>
@@ -981,13 +929,15 @@ const SignageForm: React.FC<SignageFormProps> = ({ recordHistory = false }) => {
               <div style={styles.helpText}>默认使用供应商设置中的联系电话</div>
             </Col>
           </Row>
-        </div>
+          </div>
+        </section>
 
         {/* 附件上传 */}
-        <div style={styles.formCard}>
-          <div style={styles.sectionHeader}>
-            <span style={styles.sectionIndicator}></span> 附件上传
+        <section className="panel">
+          <div className="panel__head">
+            <span className="panel__title">附件上传</span>
           </div>
+          <div className="panel__body">
           
           <Row gutter={16}>
             <Col xs={24} sm={12}>
@@ -1136,15 +1086,15 @@ const SignageForm: React.FC<SignageFormProps> = ({ recordHistory = false }) => {
               </div>
             </Col>
           </Row>
-        </div>
+          </div>
+        </section>
 
         {/* 底部操作栏 */}
-        <div style={styles.footerBar}>
-          <Button onClick={() => navigate('/signages')} style={styles.cancelButton}>取消</Button>
-          <Button type="primary" htmlType="submit" loading={loading} style={styles.saveButton}>
+        <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 10, marginTop: 8 }}>
+          <Button onClick={() => navigate('/signages')}>取消</Button>
+          <Button type="primary" htmlType="submit" loading={loading}>
             {isEdit ? (recordHistory ? '保存版本更新' : '保存修改') : '创建标识'}
           </Button>
-
         </div>
       </Form>
 
@@ -1179,7 +1129,7 @@ const SignageForm: React.FC<SignageFormProps> = ({ recordHistory = false }) => {
           onVisibleChange: (visible) => setDesignPreviewOpen(visible),
         }}
       />
-    </div>
+    </PageContainer>
   );
 };
 

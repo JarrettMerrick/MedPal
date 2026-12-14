@@ -8,20 +8,16 @@
  * 支持工号+密码登录，可选"记住我"（3 天内自动登录）。
  * 登录成功后跳转至 /dashboard（待审核账号跳转 /profile，见下方说明）。
  *
- * [重构 2026-09-17] 排版方案：左右分栏（AuthLayout）
+ * [改造 2026-12-11] 排版方案：单列 400px 窄卡（AuthLayout）
  * --------------------------------------------------
- * 原方案「整页渐变 + 居中单卡片」在大屏下左右两侧出现大片纯色空白，结构单薄。
- * 本次参考现代 SaaS / 医疗系统的通行做法改为分栏：
- *   左：品牌展示区 —— 渐变底 + 医疗图形装饰（圆环/点阵/十字/ECG 心跳线）+
- *       Logo / 单位名称 / 系统名称 / 英文名 / 宣传标语；空白由图形填充而非留白；
- *   右：表单区 —— 纯白背景直铺（不再套卡片，去掉冗余层级），内容垂直居中：
- *       ① 标题区（欢迎回来 26/700 + 辅助说明 14/次级灰）
- *       ② 表单（工号 / 密码 / 记住我 / 登录）
- *       ③ 注册入口（分隔线 + 全宽描边按钮，登录 / 注册层级清晰）
- *       ④ 帮助提示条（常驻，注册关闭时承担收尾，避免底部空洞）
+ * 原方案为「左品牌面板 + 右表单」的分栏，左侧用五个拟物装饰形状填充空白。
+ * 本次改为单列窄卡：
+ *   卡片头部：Logo + 单位名 / 系统名 / 英文名；
+ *   卡片体内：① 标题区（登录 + 一句说明）② 错误提示 ③ 表单
+ *              ④ 测试账号快捷登录（仅本地/测试环境）⑤ 注册入口与帮助文案。
+ * 去掉分栏后表单水平居中，视线只在一个窄列内上下移动，登录更快。
  *
- * 响应式：<992px 折叠为「顶部品牌条 + 表单区」（见 global.css）。
- * 控件统一 46px 高（ConfigProvider 局部覆盖 controlHeightLG），触控与桌面一致。
+ * 响应式：卡片宽度 100% 且不超过 400px，窄屏自动留出 16px 边距。
  */
 
 import React, { useEffect, useState } from 'react';
@@ -117,9 +113,9 @@ const Login: React.FC = () => {
     <AuthLayout formWidth={400}>
       {/* 局部统一大号控件高度（46px）：输入框与按钮等高等宽，视觉更稳 */}
       <ConfigProvider theme={{ token: { controlHeightLG: 46 } }}>
-        {/* ① 标题区 */}
-        <div style={{ marginBottom: 30 }}>
-          <h2 className="auth-form-title">欢迎回来</h2>
+        {/* ① 标题区：标题只说"这是登录页"，单位与系统名在卡片头部 */}
+        <div style={{ marginBottom: 24 }}>
+          <h2 className="auth-form-title">登录</h2>
           <p className="auth-form-subtitle">请使用工号与密码登录系统</p>
         </div>
 
@@ -182,7 +178,6 @@ const Login: React.FC = () => {
               loading={loading}
               block
               size="large"
-              // 阴影交由 .auth-neu 的新拟态样式统一控制（凸起 → 按压时内凹）
               style={{ fontSize: 15, fontWeight: 600 }}
             >
               {/* [调整 2026-11-30] 跨洋网络下登录请求有秒级延迟，只转圈会让人
@@ -236,7 +231,7 @@ const Login: React.FC = () => {
                 还没有账号？
               </Divider>
               <Button
-                className="login-register-btn"
+                className="auth__register-btn"
                 block
                 size="large"
                 icon={<UserAddOutlined />}
@@ -263,8 +258,8 @@ const Login: React.FC = () => {
             />
           )}
           {/* 常驻提示条：注册关闭时作为表单区唯一收尾元素，避免底部空洞 / 上重下轻 */}
-          <div className="login-help-note" style={{ marginTop: regEnabled ? 18 : 0 }}>
-            <Text type="secondary" style={{ fontSize: 12.5 }}>
+          <div className="auth__help" style={{ marginTop: regEnabled ? 16 : 0 }}>
+            <Text type="secondary" style={{ fontSize: 12 }}>
               忘记用户名密码或无法登录时，请联系管理员
             </Text>
           </div>

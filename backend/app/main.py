@@ -377,9 +377,11 @@ _CSP_POLICY = (
     "frame-ancestors 'none'"
 )
 
-# 灰度期使用 Report-Only：浏览器**不拦截**，只在控制台报违规，用于发现遗漏的资源来源。
-# 观察 1~2 周确认无白屏后，把下面的头名换成 "Content-Security-Policy" 即切换为强制。
-_CSP_HEADER_NAME = "Content-Security-Policy-Report-Only"
+# [调整 2026-12-11 / 安全] 灰度观察完成（Report-Only 运行至今无违规、无白屏），
+# 按计划切换为**强制**：违规资源由浏览器实际拦截，不再只是控制台提示。
+# 如线上出现疑似 CSP 导致的加载异常，可临时把头名改回
+# "Content-Security-Policy-Report-Only" 重新灰度定位后再强制。
+_CSP_HEADER_NAME = "Content-Security-Policy"
 
 _SECURITY_HEADERS: tuple[tuple[str, str], ...] = (
     ("X-Content-Type-Options", "nosniff"),

@@ -150,7 +150,7 @@ const RoleList: React.FC = () => {
   return (
     <PageContainer>
       <PageHeader
-        title="角色权限配置"
+        title="角色权限"
         extra={<Space>
           <Button onClick={() => setMatrixOpen(true)}>权限矩阵</Button>
           <Button icon={<AuditOutlined />} onClick={() => setReportOpen(true)}>账号权限盘点</Button>
@@ -160,8 +160,8 @@ const RoleList: React.FC = () => {
         </Space>}
       />
 
-      <Card style={{ marginBottom: 16 }}>
-        <Space.Compact style={{ width: '100%' }}>
+      <div className="filters">
+        <Space.Compact style={{ width: 360 }}>
           <Input
             // [修复 2026-09-05] 补充 id：消除「表单元素缺少 id/name」可访问性告警
             id="role-search"
@@ -175,10 +175,14 @@ const RoleList: React.FC = () => {
           />
           <Button type="primary" onClick={handleSearch}>搜索</Button>
         </Space.Compact>
-      </Card>
+      </div>
 
-      <Table dataSource={roles} columns={columns} rowKey="id" loading={loading}
-        pagination={{ current: page, total, pageSize: PAGE_SIZE, onChange: (p) => setParam('page', String(p)), showTotal: t => `共 ${t} 条` }} />
+      <section className="panel">
+        <div className="panel__body panel__body--flush">
+          <Table dataSource={roles} columns={columns} rowKey="id" loading={loading}
+            pagination={{ current: page, total, pageSize: PAGE_SIZE, onChange: (p) => setParam('page', String(p)), showTotal: t => `共 ${t} 条` }} />
+        </div>
+      </section>
 
       {/* 账号权限现状盘点 Modal */}
       <AccountPermissionReportModal open={reportOpen} onClose={() => setReportOpen(false)} />

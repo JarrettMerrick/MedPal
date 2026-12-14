@@ -235,25 +235,45 @@ def get_department_staff_stats(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
-    """获取科室人员统计数据（按职称，仅统计在职人员）"""
+    """获取科室人员统计数据（按职称，仅统计在职人员）
+
+    [调整 2026-12-11] 除数量外一并返回人员名单（members）：
+    照片、姓名、职称、职务，供科室详情直接展示具体人员；只增字段，向后兼容。
+    """
     from app.models.staff import Staff
 
     dept = get_department(db, department_id)
     if not dept:
         raise HTTPException(status_code=404, detail="科室不存在")
 
-    staffs = db.query(Staff.title, Staff.employee_id).filter(
-        Staff.department == dept.name,
-        Staff.status == "active",
-    ).all()
+    staffs = (
+        db.query(Staff.title, Staff.employee_id, Staff.name, Staff.position,
+                 Staff.front_photo, Staff.side_photo)
+        .filter(
+            Staff.department == dept.name,
+            Staff.status == "active",
+        )
+        .order_by(Staff.title, Staff.name)
+        .all()
+    )
     title_counts: dict[str, int] = {}
+    members: list[dict] = []
     for s in staffs:
         t = s.title or "未知"
         title_counts[t] = title_counts.get(t, 0) + 1
+        # 照片与人员介绍列表同口径：优先侧面照（竖版），退回正面照
+        members.append({
+            "employee_id": s.employee_id,
+            "name": s.name,
+            "title": s.title,
+            "position": s.position,
+            "photo": s.side_photo or s.front_photo or None,
+        })
     return {
         "category": dept.category,
         "titles": title_counts,
         "total": len(staffs),
+        "members": members,
     }
 
 

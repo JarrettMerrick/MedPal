@@ -41,8 +41,18 @@ export const updateDepartment = (id: number, data: {
 export const deleteDepartment = (id: number) =>
   api.delete(`/departments/${id}`).then((r) => r.data);
 
+/** [新增 2026-12-11] 科室人员名单项：照片、姓名、职称、职务 */
+export interface DepartmentStaffMember {
+  employee_id: string;
+  name: string;
+  title: string | null;
+  position: string | null;
+  /** 形象照路径（与人员介绍列表同口径：优先侧面照，退回正面照；可为空） */
+  photo: string | null;
+}
+
 export const getDepartmentStaffStats = (id: number) =>
-  api.get<{ category: string; titles: Record<string, number>; total: number }>(`/departments/${id}/staff-stats`).then((r) => r.data);
+  api.get<{ category: string; titles: Record<string, number>; total: number; members?: DepartmentStaffMember[] }>(`/departments/${id}/staff-stats`).then((r) => r.data);
 
 export const uploadSpecialtyImage = (departmentId: number, specialtyId: number, file: File, caption: string) => {
   const formData = new FormData();

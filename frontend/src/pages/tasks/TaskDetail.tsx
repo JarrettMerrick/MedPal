@@ -48,6 +48,7 @@ import { downloadDesignFile, formatFileSize } from '../../utils/fileUtils';
 import { isImageFile, toUploadsRelativePath } from '../../utils/imageUtils';
 import SafeImage from '../../components/SafeImage';
 import PageContainer from '../../components/PageContainer';
+import PersonName from '../../components/PersonName';
 import PageHeader from '../../components/PageHeader';
 // [新增 2026-09-30] 从文件库关联设计文件（与"上传新附件"互补）
 import TaskFilePicker, { type PickedFile } from '../../components/TaskFilePicker';
@@ -123,6 +124,18 @@ const TaskDetail: React.FC = () => {
   const canEdit = hasPermission(user, PERM_TASK_EDIT);
   const canSeeAmount = hasPermission(user, PERM_TASK_VIEW_AMOUNT);
   const isSuper = user?.role === 'admin_manager';
+  /**
+   * [新增 2026-12-11] 申请人审核：需求由谁发起，谁就有权在「审核中」直接放行设计文件。
+   * 判定同时看 applicant_user_id 与成员表（历史数据可能只有其中之一）。
+   * [调整 2026-12-11] 申请人与品牌部一样逐份判定（可退回并填原因），区别只在
+   * 申请人无需上传审核附件。
+   */
+  const isApplicant = !!task && !!user && (
+    (!!task.applicant_user_id && task.applicant_user_id === user.employee_id)
+    || (task.members || []).some(
+      (member) => member.member_role === 'applicant' && member.user_id === user.employee_id,
+    )
+  );
   // [新增 2026-11-04] 品牌部判定：快捷回复是品牌部对外沟通用语，只对内部开放
   // [调整 2026-11-05] 与后端可见性口径统一为角色判定（brand_staff / admin_manager）
   const canUseQuickReply = isTaskManager(user);
@@ -333,6 +346,49 @@ const TaskDetail: React.FC = () => {
   };
 
   const handleModalOk = async () => {
+    // [调整 2026-12-11] 申请人审核：不需要审核附件，但与品牌部一样逐份判定设计文件；
+    // 全部通过 → 进入下一环节，有退回 → 流转到「需修改」并把退回原因发给设计师。
+    if (modalMode === 'review' && isApplicant) {
+      const values = await form.validateFields();
+      const hasPending = pendingDesignFiles.length > 0;
+      const decisions = hasPending
+        ? pendingDesignFiles.map((file) => {
+          const decision = fileDecisions[file.id] || { result: 'approved' as const, remark: '' };
+          return {
+            attachment_id: file.id,
+            result: decision.result,
+            remark: decision.remark?.trim() || null,
+          };
+        })
+        : [];
+      const rejectedRows = decisions.filter((row) => row.result === 'rejected');
+      // 缺少退回原因时直接拦下（后端同样校验，前端先给出可定位提示）
+      if (rejectedRows.some((row) => !row.remark)) {
+        message.warning('请为被退回的设计文件填写退回原因');
+        return;
+      }
+      // 没有待审设计文件时沿用「审核结果」单选（与品牌部口径一致）
+      const allApproved = hasPending ? rejectedRows.length === 0 : overallResult === 'approved';
+      const toStatus = allApproved
+        ? (task?.need_production ? 'pending_purchase' : 'to_confirm')
+        : 'revising';
+      setSubmitting(true);
+      try {
+        const result = await changeTaskStatus(taskId, toStatus, {
+          remark: values.remark?.trim() || (allApproved ? '申请人审核通过' : '申请人退回修改'),
+          design_file_reviews: hasPending ? decisions : undefined,
+        });
+        message.success(result.message || '审核已提交');
+        closeModal();
+        await reload();
+      } catch (err) {
+        message.error(getErrorMessage(err));
+      } finally {
+        setSubmitting(false);
+      }
+      return;
+    }
+
     const values = await form.validateFields();
     setSubmitting(true);
     try {
@@ -836,9 +892,10 @@ const TaskDetail: React.FC = () => {
               <Button icon={<EditOutlined />} onClick={() => navigate(`/tasks/edit/${taskId}`)}>编辑</Button>
             )}
             {/* [调整 2026-11-04] 待审核阶段：统一走「审核」弹窗，逐份判定设计文件，
-                结果自动决定是「审核通过」还是「退回修改」；不再拆成两个按钮。 */}
-            {canStatus && task?.status === 'reviewing' && !isTerminal && (
-              <>
+                结果自动决定是「审核通过」还是「退回修改」；不再拆成两个按钮。
+                [调整 2026-12-11] 申请人同样可见「审核」：判定方式相同，仅无需审核附件 */}
+            {(canStatus || isApplicant) && task?.status === 'reviewing' && !isTerminal && (
+              <Space wrap>
                 <Button
                   type="primary"
                   icon={<SwapOutlined />}
@@ -849,6 +906,7 @@ const TaskDetail: React.FC = () => {
                 >
                   审核
                 </Button>
+                {canStatus && (
                 <Button
                   icon={<StopOutlined />}
                   onClick={async () => {
@@ -866,7 +924,8 @@ const TaskDetail: React.FC = () => {
                 >
                   无需审核
                 </Button>
-              </>
+                )}
+              </Space>
             )}
             {/* [调整 2026-10-17] 主流程按钮：只给出状态机里的"下一步"，
                 不再提供任意跳转的下拉，避免绕过流程（如从设计直接到任务完成）。 */}
@@ -973,7 +1032,15 @@ const TaskDetail: React.FC = () => {
 
       <Card title="基本信息" loading={loading} style={{ marginBottom: 16 }}>
         {task && (
-          <Descriptions column={{ xs: 1, sm: 2, md: 3 }} size="small" bordered>
+          /* [调整 2026-12-11] 带边框表格 → 无边框两列：标签用弱化色，值靠排版对齐，
+             去掉满屏格子线；2 列而非 3 列是因为「需求时间 + 剩余工作日」这类长值
+             在 1/3 宽度下会折成两行，把行高撑乱。字段与顺序未变 */
+          <Descriptions
+            column={2}
+            size="small"
+            colon={false}
+            labelStyle={{ color: 'var(--text-3)', marginInlineEnd: 16 }}
+          >
             {/* [调整 2026-11-04] 需求类型（标识标牌 / 平面设计 / 视频拍摄 / 文案发表） */}
             <Descriptions.Item label="需求类型">
               <Tag color={taskTypeTag(task.task_type).color}>{taskTypeTag(task.task_type).label}</Tag>
@@ -1036,7 +1103,7 @@ const TaskDetail: React.FC = () => {
               ) : '-'}
             </Descriptions.Item>
             <Descriptions.Item label="申请人">
-              {task.applicant_name || task.applicant_user_id || '-'}
+              <PersonName name={task.applicant_name} employeeId={task.applicant_user_id} />
             </Descriptions.Item>
             {/* [调整 2026-10-05] 项目负责人（不限角色，默认录入人） */}
             <Descriptions.Item label="项目负责人">
@@ -1052,7 +1119,7 @@ const TaskDetail: React.FC = () => {
               {(task.members || []).length
                 ? (task.members || []).map((member) => (
                   <Tag key={member.user_id} color={member.member_role === 'applicant' ? 'blue' : 'default'}>
-                    {member.name}（{TASK_MEMBER_ROLE_LABEL[member.member_role] || member.member_role}）
+                    {member.name}（{member.user_id} · {TASK_MEMBER_ROLE_LABEL[member.member_role] || member.member_role}）
                   </Tag>
                 ))
                 : '-'}
@@ -1452,7 +1519,17 @@ const TaskDetail: React.FC = () => {
         destroyOnHidden
       >
         <Form form={form} layout="vertical">
-          {/* [调整 2026-11-03] 备注字段：验收时移到价格明细下方，其余流程保持顶部 */}
+          {/* [调整 2026-12-11] 申请人审核：无需上传审核文件，判定方式与品牌部一致（逐份）；
+              全部通过 → 进入下一环节，有退回 → 流转到「需修改」 */}
+          {modalMode === 'review' && isApplicant && (
+            <p className="section__note" style={{ marginTop: 0 }}>
+              申请人审核无需上传审核文件。全部通过后需求进入「{task?.need_production ? '待采购' : '待确认'}」；
+              有任一份退回则流转到「需修改」，退回原因会随站内信发给设计师。
+            </p>
+          )}
+
+          {/* [调整 2026-12-11] 备注字段：申请人审核同样需要（退回时作为修改意见随站内信发出）；
+              验收时移到价格明细下方，其余流程保持顶部 */}
           {((modalMode === 'flow' && targetStatus !== 'installed') || modalMode === 'review') && (
             <Form.Item
               name="remark"
@@ -1478,8 +1555,8 @@ const TaskDetail: React.FC = () => {
             </Form.Item>
           )}
 
-          {/* [新增 2026-11-04] 统一审核弹窗：设计文件逐份判定（全部通过 → 审核通过；
-              有任一份退回 → 流转到「需修改」） */}
+          {/* [调整 2026-12-11] 统一审核弹窗：设计文件逐份判定（全部通过 → 审核通过；
+              有任一份退回 → 流转到「需修改」）。申请人与品牌部共用，区别只在审核附件 */}
           {modalMode === 'review' && (
             <>
               {pendingDesignFiles.length > 0 ? (
@@ -1573,7 +1650,7 @@ const TaskDetail: React.FC = () => {
 
           {/* [改造 2026-11-04] 审核类流转（审核通过 / 退回修改）必须上传审核文件；
               只在此弹窗内上传，详情页不提供入口。 */}
-          {(modalMode === 'review'
+          {((modalMode === 'review' && !isApplicant)
             || (modalMode === 'flow' && task?.status === 'reviewing'
               && ['pending_purchase', 'to_confirm', 'revising'].includes(targetStatus || ''))) && (
             <>

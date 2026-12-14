@@ -16,7 +16,7 @@ import React, { useCallback, useEffect, useMemo, useState } from 'react';
 // 控制台会提示「Static function can not consume context like dynamic theme」。
 // 本文件无 <Modal> JSX 用法（仅静态 confirm），故 Modal 一并从导入中移除。
 import {
-  App, Button, Divider, Drawer, Empty, Image, Input, List, Popconfirm, Select,
+  App, Button, Drawer, Empty, Image, Input, List, Popconfirm, Select,
   Space, Spin, Switch, Tag, Tooltip, Typography, Upload,
 } from 'antd';
 import {
@@ -35,6 +35,8 @@ import {
   downloadDesignFile, fetchPreviewObjectUrl, fileExtLabel, formatFileSize,
 } from '../../../utils/fileUtils';
 import { formatDateTimeStandard } from '../../../utils/time';
+// [新增 2026-12-11] 版本上传人按「姓名（工号）」展示
+import { formatPersonLabel } from '../../../utils/person';
 
 const { Text } = Typography;
 
@@ -317,19 +319,23 @@ const FileDetailDrawer: React.FC<FileDetailDrawerProps> = ({
       {loading || !detail ? (
         <div style={{ textAlign: 'center', padding: 48 }}><Spin /></div>
       ) : (
-        <Space direction="vertical" size={16} style={{ width: '100%' }}>
+        <Space direction="vertical" size={24} style={{ width: '100%' }}>
           {renderPreview()}
 
           {/* 基本信息 */}
           <div className="file-detail__section">
             <div className="file-detail__row">
               <Text type="secondary">文件信息</Text>
+              {/* [调整 2026-12-11] 彩色 Tag 去色：状态颜色只留给紧急/逾期，
+                  标准标记靠星标图标表达，被引用降为一行弱化文字 */}
               <Space size={8} wrap>
                 <Tag>{fileExtLabel(detail.file_ext)}</Tag>
                 <Tag>{formatFileSize(detail.file_size)}</Tag>
                 <Tag>v{detail.current_version}</Tag>
-                {detail.is_standard && <Tag color="gold" icon={<StarFilled />}>标准设计文件</Tag>}
-                {detail.ref_count > 0 && <Tag color="blue">被 {detail.ref_count} 条标识引用</Tag>}
+                {detail.is_standard && <Tag icon={<StarFilled />}>标准设计文件</Tag>}
+                {detail.ref_count > 0 && (
+                  <Text type="secondary">被 {detail.ref_count} 条标识引用</Text>
+                )}
               </Space>
             </div>
             <div className="file-detail__row">
@@ -343,10 +349,11 @@ const FileDetailDrawer: React.FC<FileDetailDrawerProps> = ({
             </div>
           </div>
 
-          <Divider style={{ margin: '4px 0' }} />
-
           {/* 元数据编辑 */}
           <div className="file-detail__section">
+            <div className="section__head">
+              <span className="section__title">文件属性</span>
+            </div>
             <div className="file-detail__field">
               <label>显示名</label>
               <Input
@@ -418,8 +425,8 @@ const FileDetailDrawer: React.FC<FileDetailDrawerProps> = ({
 
           {/* 版本历史 */}
           <div className="file-detail__section">
-            <div className="file-detail__row">
-              <Text strong>版本历史（{detail.versions.length}）</Text>
+            <div className="section__head">
+              <span className="section__title">版本历史（{detail.versions.length}）</span>
               {canEdit && (
                 <Space>
                   <Input
@@ -461,13 +468,12 @@ const FileDetailDrawer: React.FC<FileDetailDrawerProps> = ({
                   ] : undefined}
                 >
                   <Space size={8} wrap>
-                    <Tag color={version.version === detail.current_version ? 'green' : 'default'}>
-                      v{version.version}
-                      {version.version === detail.current_version ? '（当前）' : ''}
-                    </Tag>
+                    {/* [调整 2026-12-11] 版本标签去色：当前版本用文字加粗标记，不占用状态色 */}
+                    <Tag>v{version.version}</Tag>
+                    {version.version === detail.current_version && <Text strong>（当前）</Text>}
                     <span>{version.note || '未填写说明'}</span>
                     <Text type="secondary" style={{ fontSize: 12 }}>
-                      {version.uploaded_by_name || version.uploaded_by || '未知'}
+                      {formatPersonLabel(version.uploaded_by_name, version.uploaded_by, '未知')}
                       {version.created_at ? ` · ${formatDateTimeStandard(version.created_at)}` : ''}
                     </Text>
                   </Space>
@@ -478,7 +484,9 @@ const FileDetailDrawer: React.FC<FileDetailDrawerProps> = ({
 
           {/* 引用清单（引用共享：哪些标识在用这份文件） */}
           <div className="file-detail__section">
-            <Text strong>引用该文件的标识（{detail.references.length}）</Text>
+            <div className="section__head">
+              <span className="section__title">引用该文件的标识（{detail.references.length}）</span>
+            </div>
             {detail.references.length === 0 ? (
               <Text type="secondary">暂无标识引用；标记为标准设计文件后可在标识编辑页复用</Text>
             ) : (

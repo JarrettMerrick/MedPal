@@ -2,6 +2,9 @@
 @tailwind components;
 @tailwind utilities;
 
+/* [改造 2026-12-11] 基础排版改为引用设计令牌（tokens.css）：
+   字号 13 → 14（中文在 13px 下笔画粘连），行高 1.6（汉字填满字面框，需要比拉丁更松），
+   字距 0，断行按中文规则收紧，避免句末标点跑到行首。 */
 @layer base {
   * {
     margin: 0;
@@ -9,23 +12,37 @@
     box-sizing: border-box;
   }
 
+  html {
+    /* 中文断行：禁止标点出现在行首/行尾，配合 lang="zh-CN" 控制字形与断行 */
+    line-break: strict;
+    -webkit-text-size-adjust: 100%;
+  }
+
   body {
-    font-family: 'PingFang SC', 'Microsoft YaHei', -apple-system, sans-serif;
-    /* [新增 2026-10-17] 浏览器默认 16px 会让「不在 .ant-app 内」的文字（尤其是
-       挂载到 body 的弹窗/抽屉 portal）比页面正文大一号，出现"弹窗字更大"的割裂。
-       这里跟随全局字号阶梯，与 antd 的 fontSize token 同值（13px）。 */
-    font-size: var(--font-base, 13px);
-    /* [改造 2026-09-19] 底色与文字改引用拟物变量：
-       新拟物模式下与表面同色（#e7eef1），经典模式下自动退回原暖灰 #f6f8fa，
-       深色模式下由 [data-color-mode="dark"] 覆盖 —— 页面无需感知当前模式 */
-    background-color: var(--neu-page-bg, #f6f8fa);
-    color: var(--text-1, #1f2d3d);
-    transition: background-color var(--ease-neu, 0.22s ease), color var(--ease-neu, 0.22s ease);
+    font-family: var(--font-sans);
+    font-size: var(--font-base);
+    /* 行高 1.6：中文正文比拉丁需要更松的行距，否则三行以上读起来发闷 */
+    line-height: var(--line-height);
+    letter-spacing: 0;
+    background-color: var(--bg-page);
+    color: var(--text-1);
+    transition: background-color var(--dur-base) var(--ease-out),
+      color var(--dur-base) var(--ease-out);
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
   }
 
-  /* [改进] 数字使用等宽字形，表格/统计数字对齐更专业 */
+  /* 标题：中文用 600 与正文区分（500 在汉字上几乎看不出差别），
+     短标题用 balance 避免末行只剩一两个字 */
+  h1,
+  h2,
+  h3 {
+    line-height: 1.35;
+    font-weight: 600;
+    text-wrap: balance;
+  }
+
+  /* 数字使用等宽字形，表格/统计数字对齐更专业 */
   .tabular-nums {
     font-variant-numeric: tabular-nums;
   }
@@ -35,10 +52,10 @@
   }
 
   /* [新增 2026-12-09] 键盘聚焦时补回可见焦点环：
-     上面的 `input:focus { outline: none }` 会让经典模式下输入框失去焦点指示；
+     上面的 `input:focus { outline: none }` 会让输入框失去焦点指示；
      `:focus-visible` 仅在键盘导航时命中，鼠标点击观感不变。 */
   input:focus-visible {
-    outline: 2px solid var(--accent, #0e7f8a);
+    outline: 2px solid var(--accent);
     outline-offset: 1px;
   }
 }

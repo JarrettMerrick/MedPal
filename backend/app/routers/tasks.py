@@ -440,13 +440,22 @@ def change_status(
     task_id: int,
     payload: TaskStatusIn,
     request: Request,
-    current_user: User = Depends(require_permission(PERM_TASK_STATUS)),
+    current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
-    """状态流转（跳步 / 回退 / 作废 / 恢复）"""
+    """状态流转（跳步 / 回退 / 作废 / 恢复）。
+
+    [调整 2026-12-11] 开一条受控例外：**申请人**在需求处于「审核中」时，
+    可以直接审核通过 / 退回（无需 task.status 权限），由 service 层再按申请人身份
+    应用简化规则（免审核附件、免逐份判定）。其余流转仍要求 PERM_TASK_STATUS。
+    """
     task = task_service.require_task_access(
         db, current_user, db.query(DesignTask).filter(DesignTask.id == task_id).first(),
     )
+    if not has_permission(current_user, PERM_TASK_STATUS):
+        is_applicant = (task.applicant_user_id or "") == current_user.employee_id
+        if not (is_applicant and task.status == task_service.STATUS_REVIEWING):
+            raise HTTPException(status_code=403, detail="无状态流转权限")
     task_service.change_status(db, task, payload, current_user, get_client_ip(request))
     db.commit()
     return {"message": f"状态已更新为「{STATUS_LABELS.get(task.status, task.status)}」"}

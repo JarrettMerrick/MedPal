@@ -168,7 +168,7 @@ const PhotoCropper: React.FC<PhotoCropperProps> = ({ file, aspect, onConfirm, on
           height: 420,
           /* [改造 2026-09-19] 查看区底色改引用变量，深色下不再刺眼（裁剪框与三分线为
              功能性可视化元素，保持高对比不变） */
-          background: 'var(--neu-bg)',
+          background: 'var(--bg-surface)',
           borderRadius: 'var(--radius-control)',
           overflow: 'hidden',
           touchAction: 'none',
@@ -208,7 +208,7 @@ const PhotoCropper: React.FC<PhotoCropperProps> = ({ file, aspect, onConfirm, on
               width: crop.w,
               height: crop.h,
               border: '2px solid #ffffff',
-              outline: '1px solid #0E7F8A',
+              outline: '1px solid var(--accent)',
               boxSizing: 'border-box',
               cursor: 'move',
               zIndex: 2,

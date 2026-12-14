@@ -1,7 +1,7 @@
 // [修复 2026-09-05] 标识标记页面：可视化缩放/平移、点击绑定标识、Pin 分类着色、详情/解绑/重绑
 import React, { useState, useEffect, useRef, useMemo, useCallback } from 'react';
 // [修复 2026-09-17] 移除静态 message：改用 App.useApp() 实例（静态方法无法消费动态主题）
-import { App, Card, Select, Button, Space, Tag, Modal, Table, Input, Typography } from 'antd';
+import { App, Select, Button, Space, Tag, Modal, Table, Input, Typography } from 'antd';
 import { ZoomInOutlined, ZoomOutOutlined, ReloadOutlined, EnvironmentOutlined } from '@ant-design/icons';
 import {
   getFloorPlanList, getFloorPlanPoints, createFloorPlanPoint, deleteFloorPlanPoint, getSignageList, getSignage,
@@ -12,6 +12,8 @@ import type { FloorPlan, SignagePoint, Signage } from '../../api/signage';
 import { getActiveSignageCategories } from '../../api/signage-settings';
 import type { SignageCategory } from '../../api/signage-settings';
 import SafeImage from '../../components/SafeImage';
+import PageContainer from '../../components/PageContainer';
+import PageHeader from '../../components/PageHeader';
 // [修复 2026-09-05] 标记形状渲染：与分类设置共用同一套形状定义
 // [新增 2026-09-14] 追加预警标识专用形状（红色方框 + 白色感叹号）
 import { renderMarkerShape, renderAlertMarkerShape, ALERT_MARKER_COLOR } from '../../components/MarkerShape';
@@ -399,8 +401,9 @@ const MarkerEditor: React.FC = () => {
   }), [points, styleOf, markerScale, alertedMap]);
 
   return (
-    <div>
-      <Card style={{ marginBottom: 16 }}>
+    <PageContainer>
+      <PageHeader title="标识标记" />
+      <div className="filters">
         <Space wrap>
           <Select
             placeholder="选择平面图"
@@ -429,9 +432,10 @@ const MarkerEditor: React.FC = () => {
           {/* [修复 2026-09-09] 标记开关与缩放控件移至地图悬浮工具栏（随地图显示），无需上下滚动找按钮 */}
           <Text type="secondary">滚轮缩放 · 拖拽平移 · 点击地图下方「标识标记」进入标记模式后放置标识</Text>
         </Space>
-      </Card>
+      </div>
 
-      <Card title="标识标记">
+      <section className="panel">
+        <div className="panel__body">
         {plan?.image_url ? (
           <div
             ref={viewportRef}
@@ -439,7 +443,7 @@ const MarkerEditor: React.FC = () => {
             onClick={onStageClick}
             style={{
               position: 'relative', overflow: 'hidden', height: 600,
-              background: 'var(--neu-page-bg)', borderRadius: 8,
+              background: 'var(--bg-page)', borderRadius: 8,
               // [修复 2026-09-05] 标记模式下用十字光标提示可放置，其余时候抓取光标提示可平移
               cursor: markerMode ? 'crosshair' : 'grab',
               border: '1px solid var(--line-soft)',
@@ -472,7 +476,7 @@ const MarkerEditor: React.FC = () => {
             </div>
             {/* [新增 2026-09-09] 标记模式提示条：进入标记模式后顶部提示当前操作 */}
             {markerMode && (
-              <div style={{ position: 'absolute', top: 12, left: '50%', transform: 'translateX(-50%)', zIndex: 20, background: 'var(--accent)', color: '#fff', fontSize: 12.5, padding: '5px 14px', borderRadius: 999, boxShadow: 'var(--neu-accent-raised)' }}>
+              <div style={{ position: 'absolute', top: 12, left: '50%', transform: 'translateX(-50%)', zIndex: 20, background: 'var(--accent)', color: '#fff', fontSize: 12.5, padding: '5px 14px', borderRadius: 999, boxShadow: 'var(--shadow-md)' }}>
                 标记模式：点击地图放置标识
               </div>
             )}
@@ -481,8 +485,8 @@ const MarkerEditor: React.FC = () => {
               style={{
                 position: 'absolute', left: '50%', bottom: 16, transform: 'translateX(-50%)', zIndex: 20,
                 display: 'flex', alignItems: 'center', gap: 8,
-                background: 'var(--neu-bg)', border: '1px solid var(--line-soft)',
-                borderRadius: 999, padding: '6px 12px', boxShadow: 'var(--neu-raised-md)',
+                background: 'var(--bg-surface)', border: '1px solid var(--line-soft)',
+                borderRadius: 999, padding: '6px 12px', boxShadow: 'var(--shadow-md)',
               }}
               onClick={(e) => e.stopPropagation()}
               onMouseDown={(e) => e.stopPropagation()}
@@ -503,8 +507,8 @@ const MarkerEditor: React.FC = () => {
               <div
                 style={{
                   position: 'absolute', left: 12, bottom: 12, zIndex: 20,
-                  background: 'var(--neu-bg)', border: '1px solid var(--line-soft)',
-                  borderRadius: 10, boxShadow: 'var(--neu-raised-md)',
+                  background: 'var(--bg-surface)', border: '1px solid var(--line-soft)',
+                  borderRadius: 10, boxShadow: 'var(--shadow-md)',
                   padding: legendCollapsed ? '6px 10px' : '9px 12px',
                   maxWidth: 208,
                 }}
@@ -577,7 +581,8 @@ const MarkerEditor: React.FC = () => {
             </Space>
           </div>
         )}
-      </Card>
+        </div>
+      </section>
 
       {/* [修复 2026-09-05] 绑定标识模态框 */}
       <Modal
@@ -679,7 +684,7 @@ const MarkerEditor: React.FC = () => {
           </Space>
         )}
       </Modal>
-    </div>
+    </PageContainer>
   );
 };
 

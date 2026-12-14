@@ -23,6 +23,7 @@ import { getErrorMessage } from '../../utils/format';
 import { getRoleLabel } from '../../utils/roles';
 import DepartmentTreeSelect from '../../components/DepartmentTreeSelect';
 import PageContainer from '../../components/PageContainer';
+import PersonName from '../../components/PersonName';
 import PageHeader from '../../components/PageHeader';
 
 const { Text, Title } = Typography;
@@ -37,11 +38,6 @@ function getRoleTagColor(role: string): string {
     employee: 'default',
   };
   return map[role] || 'default';
-}
-
-// [改进] 卡片顶部色条：普通员工(employee)绿色，其他角色橙色
-function getCardTopColor(role: string, success: string, warning: string): string {
-  return role === 'employee' ? success : warning;
 }
 
 const UserManage: React.FC = () => {
@@ -258,8 +254,8 @@ const UserManage: React.FC = () => {
         )}
       />
 
-      <Card style={{ marginBottom: token.marginLG }}>
-        <Space.Compact style={{ width: '100%' }}>
+      <div className="filters">
+        <Space.Compact style={{ width: '100%', maxWidth: 720 }}>
           <Input
             // [修复 2026-09-05] 补充 id：消除「表单元素缺少 id/name」可访问性告警
             id="user-search"
@@ -277,7 +273,7 @@ const UserManage: React.FC = () => {
             options={[{ value: 'false', label: '无简介用户' }, { value: 'true', label: '有简介用户' }]} allowClear />
           <Button type="primary" onClick={handleSearch}>搜索</Button>
         </Space.Compact>
-      </Card>
+      </div>
 
       {loading ? <Flex justify="center" style={{ padding: token.paddingLG * 3 }}><Spin size="large" /></Flex> : users.length === 0 ? (
         <Flex justify="center" style={{ padding: token.paddingLG * 3, color: token.colorTextTertiary }}>暂无数据</Flex>
@@ -286,7 +282,10 @@ const UserManage: React.FC = () => {
           <Row gutter={[token.marginMD, token.marginMD]}>
             {users.map(u => (
               <Col key={u.employee_id} xs={24} sm={12} lg={8} xl={6}>
-                <Card hoverable size="small" style={{ borderTop: `3px solid ${getCardTopColor(u.role, token.colorSuccess, token.colorWarning)}` }}
+                {/* [调整 2026-12-11] 去掉卡片顶部的 3px 角色色条：
+                    一页二十几张卡片各带一条彩线，是页面最吵的元素；
+                    角色由卡内的角色标签表达，颜色只保留在标签上 */}
+                <Card hoverable size="small"
                   actions={[
                     <Button type="text" size="small" icon={<EditOutlined />} onClick={() => openEditUser(u)} key="edit">编辑</Button>,
                     <Button type="text" size="small" icon={<ApartmentOutlined />} onClick={() => openDeptScope(u)} key="dept">科室</Button>,
@@ -294,7 +293,7 @@ const UserManage: React.FC = () => {
                   ]}
                 >
                   <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between' }}>
-                    <Text strong>{u.name}</Text>
+                    <PersonName name={u.name} employeeId={u.employee_id} />
                     {/* [调整 2026-10-17] 多角色：逐个展示角色标签，避免只显示主角色 */}
                     <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4, justifyContent: 'flex-end' }}>
                       {(u.roles && u.roles.length
@@ -307,7 +306,8 @@ const UserManage: React.FC = () => {
                       ))}
                     </div>
                   </div>
-                  <Text type="secondary" style={{ fontSize: token.fontSizeSM, display: 'block' }}>{u.employee_id}</Text>
+                  {/* [调整 2026-12-11] 工号已并入姓名，此处不再重复 */}
+
                   <Space size={token.marginXS} style={{ marginTop: token.marginXS }} wrap>
                     {u.department && <Tag>{u.department}</Tag>}
                     <Tag>{u.user_type === 'doctor' ? '医生' : u.user_type === 'nurse' ? '护士' : '管理员'}</Tag>
@@ -320,7 +320,9 @@ const UserManage: React.FC = () => {
                         用 span 包裹以免 disabled 按钮无法触发 Tooltip 提示。 */}
                     <Tooltip title={u.is_last_super_admin && u.is_active ? '系统须保留至少一个超级管理员，不可禁用' : undefined}>
                       <span style={{ display: 'inline-block' }}>
-                        <Button size="small" danger={u.is_active}
+                        {/* [调整 2026-12-11] 禁用/删除由「红框按钮」降为文字按钮：
+                            一页 12 张卡片各挂两个红框，红色变成页面底色，失去警示作用 */}
+                        <Button size="small" type="text" danger={u.is_active}
                           disabled={u.is_active && !!u.is_last_super_admin}
                           onClick={() => handleToggleActive(u)}
                           icon={u.is_active ? <StopOutlined /> : <CheckCircleOutlined />}
@@ -329,7 +331,7 @@ const UserManage: React.FC = () => {
                     </Tooltip>
                     <Tooltip title={u.is_last_super_admin ? '系统须保留至少一个超级管理员，不可删除' : undefined}>
                       <span style={{ display: 'inline-block' }}>
-                        <Button size="small" danger icon={<DeleteOutlined />} disabled={!!u.is_last_super_admin} onClick={() => handleDeleteUser(u)}>删除</Button>
+                        <Button size="small" type="text" danger icon={<DeleteOutlined />} disabled={!!u.is_last_super_admin} onClick={() => handleDeleteUser(u)}>删除</Button>
                       </span>
                     </Tooltip>
                   </div>

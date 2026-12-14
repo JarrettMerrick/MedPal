@@ -120,8 +120,9 @@ const TagManagerModal: React.FC<TagManagerModalProps> = ({
       width={680}
       destroyOnHidden
     >
-      <div style={{ marginBottom: 12, display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-        <Text type="secondary">
+      {/* [调整 2026-12-11] 工具行改用全局 .filters 节奏；说明文字可收缩换行，按钮保持首行右侧 */}
+      <div className="filters" style={{ justifyContent: 'space-between' }}>
+        <Text type="secondary" style={{ flex: '1 1 0', minWidth: 0 }}>
           标签按维度分组（如 项目 / 类型 / 状态），同一维度内名称唯一；可按维度多选筛选文件。
         </Text>
         {canEdit && (
@@ -146,7 +147,7 @@ const TagManagerModal: React.FC<TagManagerModalProps> = ({
                     style={{ display: 'inline-flex', alignItems: 'center', gap: 4, paddingInline: 8 }}
                   >
                     {tag.name}
-                    <Text style={{ fontSize: 12, color: 'inherit', opacity: 0.75 }}>{tag.file_count}</Text>
+                    <Text style={{ fontSize: 12, color: 'inherit', opacity: 0.75, fontVariantNumeric: 'tabular-nums' }}>{tag.file_count}</Text>
                     {canEdit && (
                       <>
                         <EditOutlined

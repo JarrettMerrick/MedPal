@@ -136,6 +136,8 @@ export interface SignageInspectionRecord {
   result: string;
   inspection_date?: string;
   inspector?: string;
+  /** [新增 2026-12-11] 提交人姓名（查不到时为空，前端回落为只显示工号） */
+  inspector_name?: string | null;
   notes?: string;
   // [新增 2026-09-07] 巡检现场照片（客户端压缩后上传，可选）
   photo?: string;
@@ -252,6 +254,8 @@ export interface OverviewRecentRepair {
 export interface OverviewRecentInspection {
   id: number; signage_id: number; code?: string; name?: string;
   result: string; result_label: string; inspector?: string; created_at?: string; photo?: string;
+  /** [新增 2026-12-11] 提交人姓名（查不到时为空，前端回落为只显示工号） */
+  inspector_name?: string | null;
 }
 
 export interface OverviewAlert { type: string; id: number; code?: string; name?: string; info: string }
@@ -309,6 +313,8 @@ export interface SignageRepairListItem {
   inspection_date?: string | null;
   /** 最近一次巡检提交人（工号） */
   inspection_inspector?: string | null;
+  /** [新增 2026-12-11] 最近一次巡检提交人姓名（查不到时为空） */
+  inspection_inspector_name?: string | null;
   started_by?: string;
   /** [新增 2026-09-17] 发起人姓名（后端按工号回查人员表；查不到时为空） */
   started_by_name?: string;

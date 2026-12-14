@@ -198,15 +198,19 @@ const AnnouncementList: React.FC = () => {
           : undefined}
       />
 
-      <Table
-        rowKey="id"
-        size="small"
-        loading={loading}
-        dataSource={items}
-        columns={columns}
-        pagination={{ pageSize: 10, hideOnSinglePage: true, showTotal: (t) => `共 ${t} 条` }}
-        locale={{ emptyText: <Empty description="暂无公告" /> }}
-      />
+      <section className="panel">
+        <div className="panel__body panel__body--flush">
+          <Table
+            rowKey="id"
+            size="small"
+            loading={loading}
+            dataSource={items}
+            columns={columns}
+            pagination={{ pageSize: 10, hideOnSinglePage: true, showTotal: (t) => `共 ${t} 条` }}
+            locale={{ emptyText: <Empty description="暂无公告" /> }}
+          />
+        </div>
+      </section>
 
       {/* 查看公告（历史模式：右侧抽屉打开，长公告完整展示；点击「我已阅读」记录已读） */}
       <AnnouncementModal

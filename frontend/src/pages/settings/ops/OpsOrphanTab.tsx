@@ -635,7 +635,8 @@ const OpsOrphanTab: React.FC = () => {
         )}
       />
 
-      <Space style={{ marginBottom: token.marginMD }} wrap>
+      {/* [调整 2026-12-11] 操作/筛选行改用全局 .filters；批次表包进 panel（贴边） */}
+      <div className="filters">
         <Button
           type="primary"
           icon={<ScanOutlined />}
@@ -666,8 +667,13 @@ const OpsOrphanTab: React.FC = () => {
           ]}
           onChange={(value) => { void fetchBatches(1, value); }}
         />
-      </Space>
+      </div>
 
+      <section className="panel">
+        <div className="panel__head">
+          <span className="panel__title">清理批次</span>
+        </div>
+        <div className="panel__body panel__body--flush">
       <Table<OrphanBatch>
         rowKey="id"
         size="small"
@@ -684,6 +690,8 @@ const OpsOrphanTab: React.FC = () => {
         }}
         locale={{ emptyText: <Empty description="暂无清理批次，点击「扫描孤儿文件」开始第一次只读扫描" /> }}
       />
+        </div>
+      </section>
 
       <Paragraph type="secondary" style={{ fontSize: 12, marginTop: token.marginMD }}>
         说明：扫描会完整比对数据库引用关系，数据量大时耗时较长，请勿重复点击；
