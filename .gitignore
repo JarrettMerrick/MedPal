@@ -14,6 +14,8 @@
 # ---------- 运行数据（数据库 / 上传 / 备份 / 日志），含员工与患者 PII ----------
 data/
 backend/data/
+# 前端「数据管理」页面为源码目录，不受上方 data/ 规则影响
+!frontend/src/pages/data/
 *.db
 *.db-shm
 *.db-wal
